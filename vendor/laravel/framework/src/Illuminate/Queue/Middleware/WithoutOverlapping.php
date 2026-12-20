@@ -6,6 +6,9 @@ use Illuminate\Container\Container;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Support\InteractsWithTime;
 
+use function Illuminate\Support\enum_value;
+use function is_null;
+
 class WithoutOverlapping
 {
     use InteractsWithTime;
@@ -48,14 +51,13 @@ class WithoutOverlapping
     /**
      * Create a new middleware instance.
      *
-     * @param  string  $key
+     * @param  \UnitEnum|string  $key
      * @param  \DateTimeInterface|int|null  $releaseAfter
      * @param  \DateTimeInterface|int  $expiresAfter
-     * @return void
      */
     public function __construct($key = '', $releaseAfter = 0, $expiresAfter = 0)
     {
-        $this->key = $key;
+        $this->key = enum_value($key);
         $this->releaseAfter = $releaseAfter;
         $this->expiresAfter = $this->secondsUntil($expiresAfter);
     }
@@ -125,7 +127,6 @@ class WithoutOverlapping
     /**
      * Set the prefix of the lock key.
      *
-     * @param  string  $prefix
      * @return $this
      */
     public function withPrefix(string $prefix)
@@ -136,7 +137,7 @@ class WithoutOverlapping
     }
 
     /**
-     * Indicate that the lock key should be shared across job classes.
+     * Indicate that the lock key may be shared across jobs belonging to different classes.
      *
      * @return $this
      */
@@ -155,8 +156,14 @@ class WithoutOverlapping
      */
     public function getLockKey($job)
     {
-        return $this->shareKey
-            ? $this->prefix.$this->key
-            : $this->prefix.get_class($job).':'.$this->key;
+        if ($this->shareKey) {
+            return $this->prefix.$this->key;
+        }
+
+        $jobName = method_exists($job, 'displayName')
+            ? hash('xxh128', $job->displayName())
+            : $job::class;
+
+        return $this->prefix.$jobName.':'.$this->key;
     }
 }

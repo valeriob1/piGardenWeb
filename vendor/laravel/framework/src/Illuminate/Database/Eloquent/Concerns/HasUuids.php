@@ -15,14 +15,13 @@ trait HasUuids
      */
     public function newUniqueId()
     {
-        return (string) Str::orderedUuid();
+        return (string) Str::uuid7();
     }
 
     /**
      * Determine if given key is valid.
      *
      * @param  mixed  $value
-     * @return bool
      */
     protected function isValidUniqueId($value): bool
     {

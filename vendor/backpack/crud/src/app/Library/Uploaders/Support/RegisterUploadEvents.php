@@ -25,7 +25,7 @@ final class RegisterUploadEvents
         }
     }
 
-    public static function handle(CrudField|CrudColumn $crudObject, array $uploaderConfiguration, string $macro, ?array $subfield = null, ?bool $registerModelEvents = true): void
+    public static function handle(CrudField|CrudColumn $crudObject, array $uploaderConfiguration, string $macro, ?array $subfield = null, bool $registerModelEvents = true): void
     {
         $instance = new self($crudObject, $uploaderConfiguration, $macro);
 
@@ -35,7 +35,7 @@ final class RegisterUploadEvents
     /*******************************
      * Private methods - implementation
      *******************************/
-    private function registerEvents(?array $subfield = [], ?bool $registerModelEvents = true): void
+    private function registerEvents(?array $subfield = [], bool $registerModelEvents = true): void
     {
         if (! empty($subfield)) {
             $this->registerSubfieldEvent($subfield, $registerModelEvents);
@@ -60,6 +60,7 @@ final class RegisterUploadEvents
         $uploader = $this->getUploader($subfield, $this->uploaderConfiguration);
         $crudObject = $this->crudObject->getAttributes();
         $uploader = $uploader->repeats($crudObject['name']);
+        $uploader = $uploader->fake((isset($crudObject['fake']) && $crudObject['fake']) ? ($crudObject['store_in'] ?? 'extras') : false);
 
         // If this uploader is already registered bail out. We may endup here multiple times when doing modifications to the crud object.
         // Changing `subfields` properties will call the macros again. We prevent duplicate entries by checking
@@ -70,6 +71,7 @@ final class RegisterUploadEvents
 
         if (isset($crudObject['relation_type']) && $crudObject['entity'] !== false) {
             $uploader = $uploader->relationship(true);
+            $uploader->repeatableRelationType = $crudObject['relation_type'];
             $subfield['relation_type'] = $crudObject['relation_type'];
         }
 
@@ -120,7 +122,9 @@ final class RegisterUploadEvents
         }
         // if the entry is already retrieved from database, don't register the event
         // just process the uploader on the crud entry we already got.
-        if (app('crud')->entry) {
+        // For relationship uploaders the files live on child models that are loaded later,
+        // so we must always register the retrieved event on the child model class.
+        if (app('crud')->entry && ! $uploader->isRelationship()) {
             app('crud')->entry = $uploader->retrieveUploadedFiles(app('crud')->entry);
         } else {
             // the retrieve model may differ from the deleting and saving models because retrieved event
@@ -134,13 +138,30 @@ final class RegisterUploadEvents
                         $entry->setLocale($locale);
                     }
                 }
-                $entry = $uploader->retrieveUploadedFiles($entry);
+                $containerName = $uploader->getRepeatableContainerName();
+                if ($uploader->isRelationship() && $containerName) {
+                    foreach (app('UploadersRepository')->getRepeatableUploadersFor($containerName) as $siblingUploader) {
+                        if ($siblingUploader->getPath()) {
+                            $entry = $siblingUploader->retrieveUploadedFiles($entry);
+                        }
+                    }
+                } else {
+                    $entry = $uploader->retrieveUploadedFiles($entry);
+                }
             });
         }
 
         $model::deleting(function ($entry) use ($uploader) {
             $uploader->deleteUploadedFiles($entry);
         });
+
+        // if the uploader is a relationship and handles repeatable files, we will also register the deleting event on the
+        // parent model. that way we can control the deletion of the files when the parent model is deleted.
+        if ($uploader->isRelationship() && $uploader->handleRepeatableFiles) {
+            app('crud')->model::deleting(function ($entry) use ($uploader) {
+                $uploader->deleteUploadedFiles($entry);
+            });
+        }
 
         app('UploadersRepository')->markAsHandled($uploader->getIdentifier());
     }
@@ -157,9 +178,13 @@ final class RegisterUploadEvents
      */
     private function getUploader(array $crudObject, array $uploaderConfiguration): UploaderInterface
     {
-        $customUploader = isset($uploaderConfiguration['uploader']) && class_exists($uploaderConfiguration['uploader']);
+        $hasCustomUploader = isset($uploaderConfiguration['uploader']);
 
-        if ($customUploader) {
+        if ($hasCustomUploader && ! is_a($uploaderConfiguration['uploader'], UploaderInterface::class, true)) {
+            throw new Exception('Invalid uploader class provided for '.$this->crudObjectType.' type: '.$crudObject['type']);
+        }
+
+        if ($hasCustomUploader) {
             return $uploaderConfiguration['uploader']::for($crudObject, $uploaderConfiguration);
         }
 

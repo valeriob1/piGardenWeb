@@ -5,6 +5,9 @@ namespace Illuminate\Routing;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Traits\Macroable;
 
+use function func_get_args;
+use function is_array;
+
 class PendingResourceRegistration
 {
     use CreatesRegularExpressionRouteConstraints, Macroable;
@@ -47,11 +50,8 @@ class PendingResourceRegistration
     /**
      * Create a new pending resource registration instance.
      *
-     * @param  \Illuminate\Routing\ResourceRegistrar  $registrar
      * @param  string  $name
      * @param  string  $controller
-     * @param  array  $options
-     * @return void
      */
     public function __construct(ResourceRegistrar $registrar, $name, $controller, array $options)
     {
@@ -64,7 +64,7 @@ class PendingResourceRegistration
     /**
      * Set the methods the controller should apply to.
      *
-     * @param  array|string|mixed  $methods
+     * @param  mixed  $methods
      * @return \Illuminate\Routing\PendingResourceRegistration
      */
     public function only($methods)
@@ -77,7 +77,7 @@ class PendingResourceRegistration
     /**
      * Set the methods the controller should exclude.
      *
-     * @param  array|string|mixed  $methods
+     * @param  mixed  $methods
      * @return \Illuminate\Routing\PendingResourceRegistration
      */
     public function except($methods)
@@ -199,7 +199,7 @@ class PendingResourceRegistration
      * Specify middleware that should be removed from the resource routes.
      *
      * @param  array|string  $middleware
-     * @return $this|array
+     * @return $this
      */
     public function withoutMiddleware($middleware)
     {
@@ -243,6 +243,21 @@ class PendingResourceRegistration
     }
 
     /**
+     * Add metadata to the registered resource routes.
+     *
+     * @return $this
+     */
+    public function metadata(array $metadata)
+    {
+        $this->options['metadata'] = RouteGroup::mergeMetadata(
+            $this->options['metadata'] ?? [],
+            $metadata
+        );
+
+        return $this;
+    }
+
+    /**
      * Indicate that the resource routes should have "shallow" nesting.
      *
      * @param  bool  $shallow
@@ -271,7 +286,6 @@ class PendingResourceRegistration
     /**
      * Indicate that the resource routes should be scoped using the given binding fields.
      *
-     * @param  array  $fields
      * @return \Illuminate\Routing\PendingResourceRegistration
      */
     public function scoped(array $fields = [])
@@ -284,7 +298,6 @@ class PendingResourceRegistration
     /**
      * Define which routes should allow "trashed" models to be retrieved when resolving implicit model bindings.
      *
-     * @param  array  $methods
      * @return \Illuminate\Routing\PendingResourceRegistration
      */
     public function withTrashed(array $methods = [])
@@ -297,7 +310,7 @@ class PendingResourceRegistration
     /**
      * Register the resource route.
      *
-     * @return \Illuminate\Routing\RouteCollection
+     * @return \Illuminate\Routing\RouteCollection|null
      */
     public function register()
     {

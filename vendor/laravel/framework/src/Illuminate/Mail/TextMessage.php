@@ -12,21 +12,12 @@ class TextMessage
     use ForwardsCalls;
 
     /**
-     * The underlying message instance.
-     *
-     * @var \Illuminate\Mail\Message
-     */
-    protected $message;
-
-    /**
      * Create a new text message instance.
      *
-     * @param  \Illuminate\Mail\Message  $message
-     * @return void
+     * @param  \Illuminate\Mail\Message  $message  The underlying message instance.
      */
-    public function __construct($message)
+    public function __construct(protected $message)
     {
-        $this->message = $message;
     }
 
     /**

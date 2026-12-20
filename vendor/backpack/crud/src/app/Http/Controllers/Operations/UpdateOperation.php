@@ -2,7 +2,9 @@
 
 namespace Backpack\CRUD\app\Http\Controllers\Operations;
 
+use Backpack\CRUD\app\Library\CrudPanel\Hooks\Facades\LifecycleHook;
 use Illuminate\Support\Facades\Route;
+use Prologue\Alerts\Facades\Alert;
 
 trait UpdateOperation
 {
@@ -35,7 +37,7 @@ trait UpdateOperation
     {
         $this->crud->allowAccess('update');
 
-        $this->crud->operation('update', function () {
+        LifecycleHook::hookInto('update:before_setup', function () {
             $this->crud->loadDefaultOperationSettingsFromConfig();
 
             if ($this->crud->getModel()->translationEnabled()) {
@@ -49,7 +51,7 @@ trait UpdateOperation
             $this->crud->setupDefaultSaveActions();
         });
 
-        $this->crud->operation(['list', 'show'], function () {
+        LifecycleHook::hookInto(['list:before_setup', 'show:before_setup'], function () {
             $this->crud->addButton('line', 'update', 'view', 'crud::buttons.update', 'end');
         });
     }
@@ -57,12 +59,16 @@ trait UpdateOperation
     /**
      * Show the form for editing the specified resource.
      *
-     * @param  int  $id
+     * @param  int|string  $id
      * @return \Illuminate\Contracts\View\View
      */
     public function edit($id)
     {
         $this->crud->hasAccessOrFail('update');
+
+        if ($backToAllEntriesUrl = backpack_safe_redirect_url(request('_backToAllEntriesUrl'))) {
+            $this->crud->setOperationSetting('backToAllEntriesUrl', $backToAllEntriesUrl);
+        }
 
         // get entry ID from Request (makes sure its the last ID for nested resources)
         $id = $this->crud->getCurrentEntryId() ?? $id;
@@ -98,16 +104,15 @@ trait UpdateOperation
 
         // register any Model Events defined on fields
         $this->crud->registerFieldEvents();
-
-        // update the row in the db
+        // update the row in the db, the same entry that the access was checked against
         $item = $this->crud->update(
-            $request->get($this->crud->model->getKeyName()),
+            $this->crud->getCurrentEntryId() ?: $request->input($this->crud->model->getKeyName()),
             $this->crud->getStrippedSaveRequest($request)
         );
         $this->data['entry'] = $this->crud->entry = $item;
 
         // show a success message
-        \Alert::success(trans('backpack::crud.update_success'))->flash();
+        Alert::success(trans('backpack::crud.update_success'))->flash();
 
         // save the redirect choice for next time
         $this->crud->setSaveAction();

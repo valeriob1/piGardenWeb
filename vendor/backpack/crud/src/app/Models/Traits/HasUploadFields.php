@@ -4,9 +4,9 @@ namespace Backpack\CRUD\app\Models\Traits;
 
 use Backpack\CRUD\app\Exceptions\FileTypeNotAllowedException;
 use Backpack\CRUD\app\Library\Uploaders\Support\FileExtensions;
-use DB;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 /*
@@ -16,14 +16,6 @@ use Illuminate\Validation\ValidationException;
 */
 trait HasUploadFields
 {
-    /**
-     * @deprecated use FileExtensions::DISALLOWED
-     */
-    private function getDangerousExtensions(): array
-    {
-        return FileExtensions::DISALLOWED;
-    }
-
     /**
      * Handle file upload and DB storage for a file:
      * - on CREATE
@@ -51,13 +43,13 @@ trait HasUploadFields
         if (request()->hasFile($attribute_name) &&
             $this->{$attribute_name} &&
             $this->{$attribute_name} != null) {
-            \Storage::disk($disk)->delete($this->{$attribute_name});
+            Storage::disk($disk)->delete($this->{$attribute_name});
             $this->attributes[$attribute_name] = null;
         }
 
         // if the file input is empty, delete the file from the disk
         if (is_null($value) && $this->{$attribute_name} != null) {
-            \Storage::disk($disk)->delete($this->{$attribute_name});
+            Storage::disk($disk)->delete($this->{$attribute_name});
             $this->attributes[$attribute_name] = null;
         }
 
@@ -137,7 +129,7 @@ trait HasUploadFields
             }
         }
 
-        $files_to_clear = request()->get('clear_'.$attribute_name);
+        $files_to_clear = request()->input('clear_'.$attribute_name);
 
         // if a file has been marked for removal,
         // delete it from the disk and from the db
@@ -145,7 +137,7 @@ trait HasUploadFields
         if ($files_to_clear) {
             foreach ($attribute_value as $filename) {
                 if (in_array($filename, $files_to_clear)) {
-                    \Storage::disk($disk)->delete($filename);
+                    Storage::disk($disk)->delete($filename);
                     $attribute_value = Arr::where($attribute_value, function ($value, $key) use ($filename) {
                         return $value != $filename;
                     });

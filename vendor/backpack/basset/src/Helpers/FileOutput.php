@@ -16,11 +16,14 @@ class FileOutput
 
     private array $templates = [];
 
+    private array $scriptAttributes = [];
+
     public function __construct()
     {
         $this->nonce = config('backpack.basset.nonce', null);
-        $this->cachebusting = '?'.substr(md5(base_path('composer.lock')), 0, 12);
+        $this->cachebusting = $this->getCachebusting();
         $this->useRelativePaths = config('backpack.basset.relative_paths', true);
+        $this->scriptAttributes = config('backpack.basset.script_attributes', []);
 
         // load all templates
         $templates = File::allFiles(realpath(__DIR__.'/../resources/views'));
@@ -33,13 +36,12 @@ class FileOutput
     /**
      * Outputs a file depending on its type.
      *
-     * @param  string  $path
-     * @param  array  $attributes
      * @return void
      */
-    public function write(string $path, array $attributes = []): void
+    public function write(CacheEntry $asset): void
     {
-        $extension = (string) Str::of($path)->afterLast('.');
+        $filePath = $asset->getOutputDiskPath();
+        $extension = (string) Str::of($filePath)->afterLast('.');
 
         // map extensions
         $file = match ($extension) {
@@ -57,8 +59,8 @@ class FileOutput
         }
 
         echo Blade::render($template, [
-            'src' => $this->assetPath($path),
-            'args' => $this->prepareAttributes($attributes),
+            'src' => $this->assetPath($filePath),
+            'args' => $this->prepareAttributes($asset->getAttributes()),
         ]);
     }
 
@@ -70,7 +72,9 @@ class FileOutput
      */
     public function assetPath(string $path): string
     {
-        $asset = Str::isUrl($path) ? Str::of(asset($path)) : Str::of(asset($path.$this->cachebusting));
+        $dev = config('backpack.basset.dev_mode', false);
+
+        $asset = Str::of(asset($path.($dev ? '' : $this->cachebusting)));
 
         if ($this->useRelativePaths && $asset->startsWith(url(''))) {
             $asset = $asset->after('//')->after('/')->start('/');
@@ -85,8 +89,26 @@ class FileOutput
      * @param  array  $attributes
      * @return string
      */
+    /**
+     * Inject the configured script_attributes into every <script> tag found in a
+     * raw code block (used when Basset falls back to echoing inline code directly).
+     */
+    public function injectToBlock(string $code): string
+    {
+        if (empty($this->scriptAttributes)) {
+            return $code;
+        }
+
+        $attrs = $this->prepareAttributes();
+
+        return preg_replace('/<script\b/i', '<script'.$attrs, $code);
+    }
+
     private function prepareAttributes(array $attributes = []): string
     {
+        // Merge global script_attributes as defaults; per-asset attributes take precedence.
+        $attributes = array_merge($this->scriptAttributes, $attributes);
+
         if ($this->nonce) {
             $attributes['nonce'] ??= $this->nonce;
         }
@@ -97,5 +119,16 @@ class FileOutput
         }
 
         return $args;
+    }
+
+    private function getCachebusting(): string
+    {
+        $composerLock = base_path('composer.lock');
+
+        // composer.lock may be missing (e.g. testbench, or deploys that don't ship it),
+        // so fall back to hashing its path, which keeps a stable string.
+        $hash = is_readable($composerLock) ? md5_file($composerLock) : md5($composerLock);
+
+        return '?'.substr($hash, 0, 12);
     }
 }

@@ -11,6 +11,10 @@ use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+use function in_array;
+use function is_array;
+use function is_string;
+
 class EncryptCookies
 {
     /**
@@ -43,9 +47,6 @@ class EncryptCookies
 
     /**
      * Create a new CookieGuard instance.
-     *
-     * @param  \Illuminate\Contracts\Encryption\Encrypter  $encrypter
-     * @return void
      */
     public function __construct(EncrypterContract $encrypter)
     {
@@ -67,7 +68,6 @@ class EncryptCookies
      * Handle an incoming request.
      *
      * @param  \Illuminate\Http\Request  $request
-     * @param  \Closure  $next
      * @return \Symfony\Component\HttpFoundation\Response
      */
     public function handle($request, Closure $next)
@@ -78,7 +78,6 @@ class EncryptCookies
     /**
      * Decrypt the cookies on the request.
      *
-     * @param  \Symfony\Component\HttpFoundation\Request  $request
      * @return \Symfony\Component\HttpFoundation\Request
      */
     protected function decrypt(Request $request)
@@ -103,22 +102,21 @@ class EncryptCookies
     /**
      * Validate and remove the cookie value prefix from the value.
      *
-     * @param  string  $key
-     * @param  string  $value
-     * @return string|array|null
+     * @param  array<string, string>|string  $value
+     * @return array|string|null
+     *
+     * @phpstan-return ($value is array ? array<string|null> : string|null)
      */
     protected function validateValue(string $key, $value)
     {
         return is_array($value)
-                    ? $this->validateArray($key, $value)
-                    : CookieValuePrefix::validate($key, $value, $this->encrypter->getAllKeys());
+            ? $this->validateArray($key, $value)
+            : CookieValuePrefix::validate($key, $value, $this->encrypter->getAllKeys());
     }
 
     /**
      * Validate and remove the cookie value prefix from all values of an array.
      *
-     * @param  string  $key
-     * @param  array  $value
      * @return array
      */
     protected function validateArray(string $key, array $value)
@@ -142,14 +140,13 @@ class EncryptCookies
     protected function decryptCookie($name, $cookie)
     {
         return is_array($cookie)
-                        ? $this->decryptArray($cookie)
-                        : $this->encrypter->decrypt($cookie, static::serialized($name));
+            ? $this->decryptArray($cookie)
+            : $this->encrypter->decrypt($cookie, static::serialized($name));
     }
 
     /**
      * Decrypt an array based cookie.
      *
-     * @param  array  $cookie
      * @return array
      */
     protected function decryptArray(array $cookie)
@@ -172,7 +169,6 @@ class EncryptCookies
     /**
      * Encrypt the cookies on an outgoing response.
      *
-     * @param  \Symfony\Component\HttpFoundation\Response  $response
      * @return \Symfony\Component\HttpFoundation\Response
      */
     protected function encrypt(Response $response)
@@ -197,7 +193,6 @@ class EncryptCookies
     /**
      * Duplicate a cookie with a new value.
      *
-     * @param  \Symfony\Component\HttpFoundation\Cookie  $cookie
      * @param  mixed  $value
      * @return \Symfony\Component\HttpFoundation\Cookie
      */

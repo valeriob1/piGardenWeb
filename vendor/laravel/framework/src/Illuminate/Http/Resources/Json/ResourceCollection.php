@@ -9,6 +9,8 @@ use Illuminate\Pagination\AbstractCursorPaginator;
 use Illuminate\Pagination\AbstractPaginator;
 use IteratorAggregate;
 
+use function is_null;
+
 class ResourceCollection extends JsonResource implements Countable, IteratorAggregate
 {
     use CollectsResources;
@@ -23,7 +25,7 @@ class ResourceCollection extends JsonResource implements Countable, IteratorAggr
     /**
      * The mapped collection instance.
      *
-     * @var \Illuminate\Support\Collection
+     * @var \Illuminate\Support\Collection|null
      */
     public $collection;
 
@@ -45,7 +47,6 @@ class ResourceCollection extends JsonResource implements Countable, IteratorAggr
      * Create a new resource instance.
      *
      * @param  mixed  $resource
-     * @return void
      */
     public function __construct($resource)
     {
@@ -69,7 +70,6 @@ class ResourceCollection extends JsonResource implements Countable, IteratorAggr
     /**
      * Specify the query string parameters that should be present on pagination links.
      *
-     * @param  array  $query
      * @return $this
      */
     public function withQuery(array $query)
@@ -83,8 +83,6 @@ class ResourceCollection extends JsonResource implements Countable, IteratorAggr
 
     /**
      * Return the count of items in the resource collection.
-     *
-     * @return int
      */
     public function count(): int
     {
@@ -97,8 +95,13 @@ class ResourceCollection extends JsonResource implements Countable, IteratorAggr
      * @param  \Illuminate\Http\Request  $request
      * @return array|\Illuminate\Contracts\Support\Arrayable|\JsonSerializable
      */
+    #[\Override]
     public function toArray(Request $request)
     {
+        if ($this->collection->first() instanceof JsonResource) {
+            return $this->collection->map->resolve($request)->all();
+        }
+
         return $this->collection->map->toArray($request)->all();
     }
 

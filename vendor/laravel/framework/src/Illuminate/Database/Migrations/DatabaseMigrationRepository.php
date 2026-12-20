@@ -14,13 +14,6 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
     protected $resolver;
 
     /**
-     * The name of the migration table.
-     *
-     * @var string
-     */
-    protected $table;
-
-    /**
      * The name of the database connection to use.
      *
      * @var string
@@ -30,20 +23,19 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
     /**
      * Create a new database migration repository instance.
      *
-     * @param  \Illuminate\Database\ConnectionResolverInterface  $resolver
-     * @param  string  $table
-     * @return void
+     * @param  string  $table  The name of the migration table.
      */
-    public function __construct(Resolver $resolver, $table)
-    {
-        $this->table = $table;
+    public function __construct(
+        Resolver $resolver,
+        protected $table,
+    ) {
         $this->resolver = $resolver;
     }
 
     /**
      * Get the completed migrations.
      *
-     * @return array
+     * @return string[]
      */
     public function getRan()
     {
@@ -57,7 +49,7 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
      * Get the list of migrations.
      *
      * @param  int  $steps
-     * @return array
+     * @return object{id: int, migration: string, batch: int}[]
      */
     public function getMigrations($steps)
     {
@@ -65,14 +57,16 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
 
         return $query->orderBy('batch', 'desc')
             ->orderBy('migration', 'desc')
-            ->take($steps)->get()->all();
+            ->limit($steps)
+            ->get()
+            ->all();
     }
 
     /**
      * Get the list of the migrations by batch number.
      *
      * @param  int  $batch
-     * @return array
+     * @return object{id: int, migration: string, batch: int}[]
      */
     public function getMigrationsByBatch($batch)
     {
@@ -86,7 +80,7 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
     /**
      * Get the last migration batch.
      *
-     * @return array
+     * @return object{id: int, migration: string, batch: int}[]
      */
     public function getLast()
     {
@@ -98,7 +92,7 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
     /**
      * Get the completed migrations with their batch numbers.
      *
-     * @return array
+     * @return array<string, int>
      */
     public function getMigrationBatches()
     {
@@ -125,7 +119,7 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
     /**
      * Remove a migration from the log.
      *
-     * @param  object  $migration
+     * @param  object{id?: int, migration: string, batch?: int}  $migration
      * @return void
      */
     public function delete($migration)
@@ -162,7 +156,7 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
     {
         $schema = $this->getConnection()->getSchemaBuilder();
 
-        $schema->create($this->table, function ($table) {
+        $schema->create($this->table, function ($table): void {
             // The migrations table is responsible for keeping track of which of the
             // migrations have actually run for the application. We'll create the
             // table to hold the migration file's path as well as the batch ID.

@@ -26,15 +26,12 @@ class Pool
     /**
      * The pool of requests.
      *
-     * @var array
+     * @var array<array-key, \Illuminate\Http\Client\PendingRequest>
      */
     protected $pool = [];
 
     /**
      * Create a new requests pool.
-     *
-     * @param  \Illuminate\Http\Client\Factory|null  $factory
-     * @return void
      */
     public function __construct(?Factory $factory = null)
     {
@@ -43,9 +40,18 @@ class Pool
     }
 
     /**
+     * Add a request to the pool with a numeric index.
+     *
+     * @return \Illuminate\Http\Client\PendingRequest|\GuzzleHttp\Promise\Promise
+     */
+    public function newRequest()
+    {
+        return $this->pool[] = $this->asyncRequest();
+    }
+
+    /**
      * Add a request to the pool with a key.
      *
-     * @param  string  $key
      * @return \Illuminate\Http\Client\PendingRequest
      */
     public function as(string $key)
@@ -66,7 +72,7 @@ class Pool
     /**
      * Retrieve the requests in the pool.
      *
-     * @return array
+     * @return array<array-key, \Illuminate\Http\Client\PendingRequest>
      */
     public function getRequests()
     {
@@ -74,7 +80,7 @@ class Pool
     }
 
     /**
-     * Add a request to the pool with a numeric index.
+     * Add a request to the pool with a numeric index and forward the method call to the request.
      *
      * @param  string  $method
      * @param  array  $parameters
@@ -82,6 +88,6 @@ class Pool
      */
     public function __call($method, $parameters)
     {
-        return $this->pool[] = $this->asyncRequest()->$method(...$parameters);
+        return $this->newRequest()->{$method}(...$parameters);
     }
 }

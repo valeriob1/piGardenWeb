@@ -5,6 +5,7 @@ namespace Backpack\CRUD\app\Console\Commands;
 use Backpack\CRUD\BackpackServiceProvider;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -73,6 +74,32 @@ class Install extends Command
 
         // Create users table
         $this->progressBlock('Creating users table');
+        try {
+            if (! $this->option('no-interaction')) {
+                DB::connection()->getPdo();
+            }
+        } catch (\Throwable $e) {
+            $this->closeProgressBlock();
+
+            $connection = config('database.default');
+            $database = config("database.connections.{$connection}.database");
+
+            if ($connection === 'sqlite' && ! file_exists($database)) {
+                if ($this->confirm("The SQLite database file [$database] does not exist. Would you like to create it?", true)) {
+                    touch($database);
+                    $this->progressBlock('Database file created.');
+                } else {
+                    $this->errorBlock('Error accessing the database. Make sure your database is set up correctly and try again.');
+
+                    return Command::FAILURE;
+                }
+            } else {
+                $this->errorBlock('Error accessing the database. Make sure your database is set up correctly and try again.');
+
+                return Command::FAILURE;
+            }
+        }
+
         $this->executeArtisanProcess('migrate', $this->option('no-interaction') ? ['--no-interaction' => true] : []);
         $this->closeProgressBlock();
 
@@ -96,28 +123,31 @@ class Install extends Command
         $this->executeArtisanProcess('basset:install --no-check --no-interaction');
         $this->closeProgressBlock();
 
+        // Install default theme if none installed
+        $this->installTheme();
+
         // Optional commands
         if (! $this->option('no-interaction')) {
-            // Themes
-            $this->installTheme();
-
             // Create users
             $this->createUsers();
 
             // Addons
             $this->installAddons();
-        } elseif (! $this->isAnyThemeInstalled()) {
-            // Install default theme
-            $this->progressBlock('Installing default theme');
-            $this->executeArtisanProcess('backpack:require:theme-tabler');
-            $this->closeProgressBlock();
+
+            // Offer Boost MCP guidelines installation
+            $this->offerBoostInstallation();
         }
 
         //execute basset checks
         if (! $this->option('skip-basset-check')) {
             $this->progressBlock('Running Basset checks');
-            $this->executeArtisanProcess('basset:check');
-            $this->closeProgressBlock();
+            $this->closeProgressBlock('running', 'blue');
+
+            $process = new Process([PHP_BINARY, 'artisan', 'basset:check']);
+            $process->setTimeout(300);
+            $process->run(function ($type, $buffer) {
+                $this->output->write($buffer);
+            });
         }
         // Done
         $url = Str::of(config('app.url'))->finish('/')->append('admin/');
@@ -280,11 +310,64 @@ class Install extends Command
         }
     }
 
-    private function isEveryThemeInstalled()
+    private function offerBoostInstallation()
     {
-        return $this->themes()->every(function ($theme) {
-            return $theme->status == 'installed';
-        });
+        if (! $this->isBoostInstalled()) {
+            return;
+        }
+
+        $this->newLine();
+        $this->infoBlock('Laravel Boost detected.', 'AI Boost');
+
+        if (! $this->confirm('Would you like to add Backpack AI guidelines and skills to the Boost MCP server?', true)) {
+            $this->note('You can add them later by running <fg=blue>php artisan boost:install</>.');
+
+            return;
+        }
+
+        // Pre-populate boost.json with backpack/crud so it's pre-selected
+        // in the third-party packages multiselect prompt.
+        $this->preSelectBackpackInBoostConfig();
+
+        $this->note('Launching Boost installer — <fg=blue>backpack/crud</> is pre-selected. Press Enter to confirm.');
+        $this->newLine();
+
+        $this->call('boost:install');
+    }
+
+    /**
+     * Add backpack/crud to the pre-existing packages in boost.json
+     * so it appears pre-checked in Boost's multiselect prompt.
+     */
+    private function preSelectBackpackInBoostConfig(): void
+    {
+        $configPath = base_path('boost.json');
+
+        $config = file_exists($configPath)
+            ? json_decode(file_get_contents($configPath), true)
+            : [];
+
+        if (! is_array($config)) {
+            $config = [];
+        }
+
+        $packages = $config['packages'] ?? [];
+
+        if (! in_array('backpack/crud', $packages)) {
+            $packages[] = 'backpack/crud';
+        }
+
+        $config['packages'] = $packages;
+
+        file_put_contents(
+            $configPath,
+            json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES).PHP_EOL
+        );
+    }
+
+    private function isBoostInstalled(): bool
+    {
+        return class_exists(\Laravel\Boost\BoostServiceProvider::class);
     }
 
     private function isAnyThemeInstalled()
@@ -296,51 +379,14 @@ class Install extends Command
 
     private function installTheme()
     {
-        // if all themes are installed do nothing
-        if ($this->isEveryThemeInstalled()) {
+        // if any theme is already installed do nothing
+        if ($this->isAnyThemeInstalled()) {
             return;
         }
 
-        $this->infoBlock('Installing a Theme.', 'Step 2');
-        $this->note('Choose your admin UI, depending on your project and preferences.');
-        $this->newLine();
-
-        // Calculate the printed line count
-        $printedLines = $this->themes()
-            ->map(function ($e) {
-                return count($e->description);
-            })
-            ->reduce(function ($sum, $item) {
-                return $sum + $item + 2;
-            }, 0);
-
-        $total = 0;
-        $input = (int) $this->listChoice('Which Backpack theme would you like to install? <fg=gray>(enter option number: 1, 2 or 3)</>', $this->themes()->toArray(), 1);
-
-        if ($input < 1 || $input > $this->themes()->count()) {
-            $this->deleteLines(3);
-            $this->note('Unknown theme. Using default theme value.');
-            $this->newLine();
-
-            $input = 1;
-        }
-
-        // Clear list
-        $this->deleteLines($printedLines + 4 + ($total ? 2 : 0));
-
-        try {
-            $addon = $this->themes()[$input - 1];
-
-            // Install addon (low verbose level)
-            $currentVerbosity = $this->output->getVerbosity();
-            $this->output->setVerbosity(OutputInterface::VERBOSITY_VERBOSE);
-            $this->call($addon->command);
-            $this->output->setVerbosity($currentVerbosity);
-
-            $total++;
-        } catch (\Throwable $e) {
-            $this->errorBlock($e->getMessage());
-        }
+        $this->progressBlock('Installing default theme (Theme-tabler)');
+        $this->executeArtisanProcess('backpack:require:theme-tabler');
+        $this->closeProgressBlock();
     }
 
     public function themes()

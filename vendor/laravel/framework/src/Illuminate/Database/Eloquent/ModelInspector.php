@@ -2,7 +2,6 @@
 
 namespace Illuminate\Database\Eloquent;
 
-use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Collection as BaseCollection;
@@ -13,21 +12,18 @@ use ReflectionMethod;
 use ReflectionNamedType;
 use SplFileObject;
 
+use function count;
+use function get_class;
 use function Illuminate\Support\enum_value;
+use function in_array;
+use function is_string;
 
 class ModelInspector
 {
     /**
-     * The Laravel application instance.
-     *
-     * @var \Illuminate\Contracts\Foundation\Application
-     */
-    protected $app;
-
-    /**
      * The methods that can be called in a model to indicate a relation.
      *
-     * @var array<int, string>
+     * @var list<string>
      */
     protected $relationMethods = [
         'hasMany',
@@ -46,12 +42,10 @@ class ModelInspector
     /**
      * Create a new model inspector instance.
      *
-     * @param  \Illuminate\Contracts\Foundation\Application  $app
-     * @return void
+     * @param  \Illuminate\Contracts\Foundation\Application  $app  The Laravel application instance.
      */
-    public function __construct(Application $app)
+    public function __construct(protected Application $app)
     {
-        $this->app = $app;
     }
 
     /**
@@ -59,9 +53,9 @@ class ModelInspector
      *
      * @param  class-string<\Illuminate\Database\Eloquent\Model>|string  $model
      * @param  string|null  $connection
-     * @return array{"class": class-string<\Illuminate\Database\Eloquent\Model>, database: string, table: string, policy: class-string|null, attributes: \Illuminate\Support\Collection, relations: \Illuminate\Support\Collection, events: \Illuminate\Support\Collection, observers: \Illuminate\Support\Collection, collection: class-string<\Illuminate\Database\Eloquent\Collection<\Illuminate\Database\Eloquent\Model>>, builder: class-string<\Illuminate\Database\Eloquent\Builder<\Illuminate\Database\Eloquent\Model>>}
+     * @return \Illuminate\Database\Eloquent\ModelInfo
      *
-     * @throws BindingResolutionException
+     * @throws \Illuminate\Contracts\Container\BindingResolutionException
      */
     public function inspect($model, $connection = null)
     {
@@ -74,18 +68,19 @@ class ModelInspector
             $model->setConnection($connection);
         }
 
-        return [
-            'class' => get_class($model),
-            'database' => $model->getConnection()->getName(),
-            'table' => $model->getConnection()->getTablePrefix().$model->getTable(),
-            'policy' => $this->getPolicy($model),
-            'attributes' => $this->getAttributes($model),
-            'relations' => $this->getRelations($model),
-            'events' => $this->getEvents($model),
-            'observers' => $this->getObservers($model),
-            'collection' => $this->getCollectedBy($model),
-            'builder' => $this->getBuilder($model),
-        ];
+        return new ModelInfo(
+            class: $model::class,
+            database: $model->getConnection()->getName(),
+            table: $model->getConnection()->getTablePrefix().$model->getTable(),
+            policy: $this->getPolicy($model),
+            attributes: $this->getAttributes($model),
+            relations: $this->getRelations($model),
+            events: $this->getEvents($model),
+            observers: $this->getObservers($model),
+            collection: $this->getCollectedBy($model),
+            builder: $this->getBuilder($model),
+            resource: $this->getResource($model),
+        );
     }
 
     /**
@@ -103,7 +98,7 @@ class ModelInspector
         $indexes = $schema->getIndexes($table);
 
         return (new BaseCollection($columns))
-            ->map(fn ($column) => [
+            ->map(fn ($column): array => [
                 'name' => $column['name'],
                 'type' => $column['type'],
                 'increments' => $column['auto_increment'],
@@ -131,11 +126,11 @@ class ModelInspector
 
         return (new BaseCollection($class->getMethods()))
             ->reject(
-                fn (ReflectionMethod $method) => $method->isStatic()
+                fn (ReflectionMethod $method): bool => $method->isStatic()
                     || $method->isAbstract()
                     || $method->getDeclaringClass()->getName() === Model::class
             )
-            ->mapWithKeys(function (ReflectionMethod $method) use ($model) {
+            ->mapWithKeys(function (ReflectionMethod $method) use ($model): array {
                 if (preg_match('/^get(.+)Attribute$/', $method->getName(), $matches) === 1) {
                     return [Str::snake($matches[1]) => 'accessor'];
                 } elseif ($model->hasAttributeMutator($method->getName())) {
@@ -145,7 +140,7 @@ class ModelInspector
                 }
             })
             ->reject(fn ($cast, $name) => (new BaseCollection($columns))->contains('name', $name))
-            ->map(fn ($cast, $name) => [
+            ->map(fn ($cast, $name): array => [
                 'name' => $name,
                 'type' => null,
                 'increments' => false,
@@ -169,9 +164,9 @@ class ModelInspector
     protected function getRelations($model)
     {
         return (new BaseCollection(get_class_methods($model)))
-            ->map(fn ($method) => new ReflectionMethod($model, $method))
+            ->map(fn ($method): ReflectionMethod => new ReflectionMethod($model, $method))
             ->reject(
-                fn (ReflectionMethod $method) => $method->isStatic()
+                fn (ReflectionMethod $method): bool => $method->isStatic()
                     || $method->isAbstract()
                     || $method->getDeclaringClass()->getName() === Model::class
                     || $method->getNumberOfParameters() > 0
@@ -202,7 +197,7 @@ class ModelInspector
 
                 return [
                     'name' => $method->getName(),
-                    'type' => Str::afterLast(get_class($relation), '\\'),
+                    'type' => Str::afterLast($relation::class, '\\'),
                     'related' => get_class($relation->getRelated()),
                 ];
             })
@@ -232,7 +227,7 @@ class ModelInspector
     protected function getEvents($model)
     {
         return (new BaseCollection($model->dispatchesEvents()))
-            ->map(fn (string $class, string $event) => [
+            ->map(fn (string $class, string $event): array => [
                 'event' => $event,
                 'class' => $class,
             ])->values();
@@ -244,14 +239,14 @@ class ModelInspector
      * @param  \Illuminate\Database\Eloquent\Model  $model
      * @return \Illuminate\Support\Collection
      *
-     * @throws BindingResolutionException
+     * @throws \Illuminate\Contracts\Container\BindingResolutionException
      */
     protected function getObservers($model)
     {
         $listeners = $this->app->make('events')->getRawListeners();
 
         // Get the Eloquent observers for this model...
-        $listeners = array_filter($listeners, function ($v, $key) use ($model) {
+        $listeners = array_filter($listeners, function ($v, $key) use ($model): bool {
             return Str::startsWith($key, 'eloquent.') && Str::endsWith($key, $model::class);
         }, ARRAY_FILTER_USE_BOTH);
 
@@ -299,9 +294,19 @@ class ModelInspector
     }
 
     /**
+     * Get the class used for JSON response transforming.
+     *
+     * @param  \Illuminate\Database\Eloquent\Model  $model
+     * @return class-string<\Illuminate\Http\Resources\Json\JsonResource>|null
+     */
+    protected function getResource($model)
+    {
+        return rescue(static fn () => $model->toResource()::class, null, false);
+    }
+
+    /**
      * Qualify the given model class base name.
      *
-     * @param  string  $model
      * @return class-string<\Illuminate\Database\Eloquent\Model>
      *
      * @see \Illuminate\Console\GeneratorCommand
@@ -358,7 +363,7 @@ class ModelInspector
         return (new BaseCollection($model->getDates()))
             ->filter()
             ->flip()
-            ->map(fn () => 'datetime')
+            ->map(fn (): string => 'datetime')
             ->merge($model->getCasts());
     }
 
@@ -387,7 +392,7 @@ class ModelInspector
      *
      * @param  array<string, mixed>  $column
      * @param  \Illuminate\Database\Eloquent\Model  $model
-     * @return mixed|null
+     * @return mixed
      */
     protected function getColumnDefault($column, $model)
     {
@@ -406,7 +411,7 @@ class ModelInspector
     protected function columnIsUnique($column, $indexes)
     {
         return (new BaseCollection($indexes))->contains(
-            fn ($index) => count($index['columns']) === 1 && $index['columns'][0] === $column && $index['unique']
+            fn ($index): bool => count($index['columns']) === 1 && $index['columns'][0] === $column && $index['unique']
         );
     }
 }

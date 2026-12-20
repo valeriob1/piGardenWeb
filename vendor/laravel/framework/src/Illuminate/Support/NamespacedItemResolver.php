@@ -2,6 +2,9 @@
 
 namespace Illuminate\Support;
 
+use function array_slice;
+use function count;
+
 class NamespacedItemResolver
 {
     /**
@@ -46,7 +49,6 @@ class NamespacedItemResolver
     /**
      * Parse an array of basic segments.
      *
-     * @param  array  $segments
      * @return array
      */
     protected function parseBasicSegments(array $segments)
@@ -60,8 +62,8 @@ class NamespacedItemResolver
         // a specific item out of a group and will need to return this item name
         // as well as the group so we know which item to pull from the arrays.
         $item = count($segments) === 1
-                    ? null
-                    : implode('.', array_slice($segments, 1));
+            ? null
+            : implode('.', array_slice($segments, 1));
 
         return [null, $group, $item];
     }

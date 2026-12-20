@@ -58,13 +58,25 @@ return [
 
     // Set this to true if you would like to enable email verification for your user model.
     // Make sure your user model implements the MustVerifyEmail contract and your database
-    // table contains the `email_verified_at` column. Read the following before enabling:
-    // https://backpackforlaravel.com/docs/6.x/base-how-to#enable-email-verification-in-backpack-routes
+    // table contains the `email_verified_at` column.
     'setup_email_verification_routes' => false,
+
+    // Set this to true to send unknown URLs under the route_prefix through the admin middleware,
+    // so visitors that are not logged in get the same response (redirect to login) whether a page
+    // exists or not. Logged in admins still get a 404. It's never added when the route_prefix is empty.
+    'setup_fallback_route' => false,
 
     // When email verification is enabled, automatically add the Verified middleware to Backpack routes?
     // Set false if you want to use your own Verified middleware in `middleware_class`.
     'setup_email_verification_middleware' => true,
+
+    // The route names used for email verification. You may change these if
+    // another package (e.g. Fortify) already registers the default names.
+    'email_verification_route_names' => [
+        'notice' => 'verification.notice',
+        'verify' => 'verification.verify',
+        'send' => 'verification.send',
+    ],
 
     // How many times in any given time period should the user be allowed to
     // request a new verification email?
@@ -191,4 +203,7 @@ return [
     */
 
     'token_username' => env('BACKPACK_TOKEN_USERNAME', false),
+
+    // The project identifier issued in your backpackforlaravel.com account.
+    'project' => env('BACKPACK_PROJECT', false),
 ];

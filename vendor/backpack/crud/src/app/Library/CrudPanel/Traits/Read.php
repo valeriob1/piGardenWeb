@@ -23,12 +23,13 @@ trait Read
             return $this->entry->getKey();
         }
 
-        $params = Route::current()?->parameters() ?? [];
+        $route = Route::current();
+        $params = $route?->parameters() ?? [];
 
-        return  // use the entity name to get the current entry
+        return  // use the route parameter named after the entity, if there is one
                 // this makes sure the ID is current even for nested resources
-                $this->getRequest()->input($this->entity_name) ??
-                // otherwise use the next to last parameter
+                ($this->entity_name ? $route?->parameter($this->entity_name) : null) ??
+                // otherwise use the last route parameter
                 array_values($params)[count($params) - 1] ??
                 // otherwise return false
                 false;
@@ -64,7 +65,7 @@ trait Read
     /**
      * Find and retrieve an entry in the database or fail.
      *
-     * @param int The id of the row in the db to fetch.
+     * @param int|string The id of the row in the db to fetch.
      * @return \Illuminate\Database\Eloquent\Model The row in the db.
      */
     public function getEntry($id)
@@ -73,7 +74,10 @@ trait Read
             if ($this->getOperationSetting('eagerLoadRelationships')) {
                 $this->eagerLoadRelationshipFields();
             }
-            $this->entry = $this->getModelWithCrudPanelQuery()->findOrFail($id);
+
+            $modelWithQuery = $this->getModelWithCrudPanelQuery();
+
+            $this->entry = $modelWithQuery->findOrFail($id);
             $this->entry = $this->entry->withFakes();
         }
 
@@ -82,7 +86,7 @@ trait Read
 
     private function shouldUseFallbackLocale(): bool|string
     {
-        $fallbackRequestValue = $this->getRequest()->get('_fallback_locale');
+        $fallbackRequestValue = $this->getRequest()->input('_fallback_locale');
 
         return $fallbackRequestValue === 'true' ? true : (in_array($fallbackRequestValue, array_keys(config('backpack.crud.locales'))) ? $fallbackRequestValue : false);
     }
@@ -91,7 +95,7 @@ trait Read
      * Find and retrieve an entry in the database or fail.
      * When found, make sure we set the Locale on it.
      *
-     * @param int The id of the row in the db to fetch.
+     * @param int|string The id of the row in the db to fetch.
      * @return \Illuminate\Database\Eloquent\Model The row in the db.
      */
     public function getEntryWithLocale($id)
@@ -106,22 +110,54 @@ trait Read
     /**
      * Return a Model builder instance with the current crud query applied.
      *
+     *
      * @return \Illuminate\Database\Eloquent\Builder
      */
     public function getModelWithCrudPanelQuery()
     {
-        return $this->model->setQuery($this->query->getQuery());
+        $newBuilder = $this->model->setQuery(clone $this->query->getQuery());
+
+        // Remove global scopes that were removed from the original query
+        $removedScopes = $this->query->removedScopes();
+
+        if ($removedScopes) {
+            $newBuilder->withoutGlobalScopes($removedScopes);
+        }
+
+        return $newBuilder;
     }
 
     /**
      * Find and retrieve an entry in the database or fail.
      *
-     * @param int The id of the row in the db to fetch.
+     * @param int|string The id of the row in the db to fetch.
      * @return \Illuminate\Database\Eloquent\Model The row in the db.
      */
     public function getEntryWithoutFakes($id)
     {
-        return $this->getModelWithCrudPanelQuery()->findOrFail($id);
+        $entry = $this->getModelWithCrudPanelQuery()->findOrFail($id);
+
+        return $this->setTranslationLocaleOnEntry($entry);
+    }
+
+    /**
+     * Set the locale being edited on a translatable entry.
+     *
+     * HasTranslations::__call() does this for find() calls made directly on the model, but not
+     * for entries fetched through the CrudPanel query (a Builder), which would otherwise
+     * read their translatable attributes in the app locale.
+     *
+     * @param  \Illuminate\Database\Eloquent\Model  $entry
+     * @param  string|null  $locale  Defaults to the `_locale` in the request, or the app locale.
+     * @return \Illuminate\Database\Eloquent\Model
+     */
+    private function setTranslationLocaleOnEntry($entry, $locale = null)
+    {
+        if (method_exists($entry, 'translationEnabled') && $entry->translationEnabled()) {
+            $entry->setLocale($locale ?? $this->getRequest()->input('_locale', app()->getLocale()));
+        }
+
+        return $entry;
     }
 
     /**
@@ -275,8 +311,14 @@ trait Read
      */
     public function addCustomPageLengthToPageLengthMenu()
     {
-        $values = $this->getOperationSetting('pageLengthMenu')[0];
-        $labels = $this->getOperationSetting('pageLengthMenu')[1];
+        $pageLengthMenu = $this->getOperationSetting('pageLengthMenu');
+
+        if (is_null($pageLengthMenu)) {
+            return;
+        }
+
+        $values = $pageLengthMenu[0];
+        $labels = $pageLengthMenu[1];
 
         if (array_search($this->getDefaultPageLength(), $values) === false) {
             for ($i = 0; $i < count($values); $i++) {

@@ -12,6 +12,11 @@ use Illuminate\Support\Traits\Tappable;
 use JsonSerializable;
 use Stringable as BaseStringable;
 
+use function dirname;
+use function func_get_args;
+use function intval;
+use function is_null;
+
 class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
 {
     use Conditionable, Dumpable, Macroable, Tappable;
@@ -27,7 +32,6 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
      * Create a new instance of the class.
      *
      * @param  string  $value
-     * @return void
      */
     public function __construct($value = '')
     {
@@ -224,10 +228,20 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     }
 
     /**
+     * Determine if a given string doesn't contain a given substring.
+     *
+     * @param  string|iterable<string>  $needles
+     * @param  bool  $ignoreCase
+     * @return bool
+     */
+    public function doesntContain($needles, $ignoreCase = false)
+    {
+        return Str::doesntContain($this->value, $needles, $ignoreCase);
+    }
+
+    /**
      * Convert the case of a string.
      *
-     * @param  int  $mode
-     * @param  string|null  $encoding
      * @return static
      */
     public function convertCase(int $mode = MB_CASE_FOLD, ?string $encoding = 'UTF-8')
@@ -236,14 +250,25 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     }
 
     /**
-     * Replace consecutive instances of a given character with a single character.
+     * Get the plural form of an English word with the count prepended.
      *
-     * @param  string  $character
+     * @param  int|array|\Countable  $count
      * @return static
      */
-    public function deduplicate(string $character = ' ')
+    public function counted($count)
     {
-        return new static(Str::deduplicate($this->value, $character));
+        return new static(Str::counted($this->value, $count));
+    }
+
+    /**
+     * Replace consecutive instances of a given character with a single character.
+     *
+     * @param  array<string>|string  $characters
+     * @return static
+     */
+    public function deduplicate(array|string $characters = ' ')
+    {
+        return new static(Str::deduplicate($this->value, $characters));
     }
 
     /**
@@ -266,6 +291,17 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     public function endsWith($needles)
     {
         return Str::endsWith($this->value, $needles);
+    }
+
+    /**
+     * Determine if a given string doesn't end with a given substring.
+     *
+     * @param  string|iterable<string>  $needles
+     * @return bool
+     */
+    public function doesntEndWith($needles)
+    {
+        return Str::doesntEndWith($this->value, $needles);
     }
 
     /**
@@ -374,19 +410,20 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
      *
      * @return bool
      */
-    public function isUrl()
+    public function isUrl(array $protocols = [])
     {
-        return Str::isUrl($this->value);
+        return Str::isUrl($this->value, $protocols);
     }
 
     /**
      * Determine if a given string is a valid UUID.
      *
+     * @param  int<0, 8>|'max'|null  $version
      * @return bool
      */
-    public function isUuid()
+    public function isUuid($version = null)
     {
-        return Str::isUuid($this->value);
+        return Str::isUuid($this->value, $version);
     }
 
     /**
@@ -417,6 +454,26 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     public function isNotEmpty()
     {
         return ! $this->isEmpty();
+    }
+
+    /**
+     * Determine if the given string is blank.
+     *
+     * @return bool
+     */
+    public function isBlank()
+    {
+        return blank($this->value);
+    }
+
+    /**
+     * Determine if the given string is not blank.
+     *
+     * @return bool
+     */
+    public function isNotBlank()
+    {
+        return ! $this->isBlank();
     }
 
     /**
@@ -466,8 +523,6 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Convert GitHub flavored Markdown into HTML.
      *
-     * @param  array  $options
-     * @param  array  $extensions
      * @return static
      */
     public function markdown(array $options = [], array $extensions = [])
@@ -478,8 +533,6 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Convert inline Markdown into HTML.
      *
-     * @param  array  $options
-     * @param  array  $extensions
      * @return static
      */
     public function inlineMarkdown(array $options = [], array $extensions = [])
@@ -605,7 +658,6 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Call the given callback and return a new string.
      *
-     * @param  callable  $callback
      * @return static
      */
     public function pipe(callable $callback)
@@ -617,11 +669,12 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
      * Get the plural form of an English word.
      *
      * @param  int|array|\Countable  $count
+     * @param  bool  $prependCount
      * @return static
      */
-    public function plural($count = 2)
+    public function plural($count = 2, $prependCount = false)
     {
-        return new static(Str::plural($this->value, $count));
+        return new static(Str::plural($this->value, $count, $prependCount));
     }
 
     /**
@@ -695,7 +748,6 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Repeat the string.
      *
-     * @param  int  $times
      * @return static
      */
     public function repeat(int $times)
@@ -867,6 +919,17 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     }
 
     /**
+     * Convert the given string to only its initials.
+     *
+     * @param  bool  $capitalize
+     * @return static
+     */
+    public function initials($capitalize = false)
+    {
+        return new static(Str::initials($this->value, $capitalize));
+    }
+
+    /**
      * Convert the given string to APA-style title case.
      *
      * @return static
@@ -934,13 +997,24 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     }
 
     /**
+     * Determine if a given string doesn't start with a given substring.
+     *
+     * @param  string|iterable<string>  $needles
+     * @return bool
+     */
+    public function doesntStartWith($needles)
+    {
+        return Str::doesntStartWith($this->value, $needles);
+    }
+
+    /**
      * Convert a value to studly caps case.
      *
      * @return static
      */
-    public function studly()
+    public function studly(bool $normalize = false)
     {
-        return new static(Str::studly($this->value));
+        return new static(Str::studly($this->value, $normalize));
     }
 
     /**
@@ -948,9 +1022,9 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
      *
      * @return static
      */
-    public function pascal()
+    public function pascal(bool $normalize = false)
     {
-        return new static(Str::pascal($this->value));
+        return new static(Str::pascal($this->value, $normalize));
     }
 
     /**
@@ -995,7 +1069,6 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Swap multiple keywords in a string with other keywords.
      *
-     * @param  array  $map
      * @return static
      */
     public function swap(array $map)
@@ -1006,7 +1079,6 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Take the first or last {$limit} characters.
      *
-     * @param  int  $limit
      * @return static
      */
     public function take(int $limit)
@@ -1021,7 +1093,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Trim the string of the given characters.
      *
-     * @param  string  $characters
+     * @param  string|null  $characters
      * @return static
      */
     public function trim($characters = null)
@@ -1032,7 +1104,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Left trim the string of the given characters.
      *
-     * @param  string  $characters
+     * @param  string|null  $characters
      * @return static
      */
     public function ltrim($characters = null)
@@ -1043,7 +1115,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Right trim the string of the given characters.
      *
-     * @param  string  $characters
+     * @param  string|null  $characters
      * @return static
      */
     public function rtrim($characters = null)
@@ -1072,6 +1144,17 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     }
 
     /**
+     * Capitalize the first character of each word in a string.
+     *
+     * @param  string  $separators
+     * @return static
+     */
+    public function ucwords($separators = " \t\r\n\f\v")
+    {
+        return new static(Str::ucwords($this->value, $separators));
+    }
+
+    /**
      * Split a string by uppercase characters.
      *
      * @return \Illuminate\Support\Collection<int, string>
@@ -1097,7 +1180,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string contains all array values.
      *
-     * @param  iterable<string>  $needles
+     * @param  array<string>  $needles
      * @param  callable  $callback
      * @param  callable|null  $default
      * @return static
@@ -1142,6 +1225,19 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     public function whenEndsWith($needles, $callback, $default = null)
     {
         return $this->when($this->endsWith($needles), $callback, $default);
+    }
+
+    /**
+     * Execute the given callback if the string doesn't end with a given substring.
+     *
+     * @param  string|iterable<string>  $needles
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
+     */
+    public function whenDoesntEndWith($needles, $callback, $default = null)
+    {
+        return $this->when($this->doesntEndWith($needles), $callback, $default);
     }
 
     /**
@@ -1230,6 +1326,19 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     public function whenStartsWith($needles, $callback, $default = null)
     {
         return $this->when($this->startsWith($needles), $callback, $default);
+    }
+
+    /**
+     * Execute the given callback if the string doesn't start with a given substring.
+     *
+     * @param  string|iterable<string>  $needles
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
+     */
+    public function whenDoesntStartWith($needles, $callback, $default = null)
+    {
+        return $this->when($this->doesntStartWith($needles), $callback, $default);
     }
 
     /**
@@ -1337,6 +1446,36 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     }
 
     /**
+     * Hash the string using the given algorithm.
+     *
+     * @return static
+     */
+    public function hash(string $algorithm)
+    {
+        return new static(hash($algorithm, $this->value));
+    }
+
+    /**
+     * Encrypt the string.
+     *
+     * @return static
+     */
+    public function encrypt(bool $serialize = false)
+    {
+        return new static(encrypt($this->value, $serialize));
+    }
+
+    /**
+     * Decrypt the string.
+     *
+     * @return static
+     */
+    public function decrypt(bool $serialize = false)
+    {
+        return new static(decrypt($this->value, $serialize));
+    }
+
+    /**
      * Dump the string.
      *
      * @param  mixed  ...$args
@@ -1387,7 +1526,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
      */
     public function toFloat()
     {
-        return floatval($this->value);
+        return (float) $this->value;
     }
 
     /**
@@ -1421,9 +1560,17 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     }
 
     /**
-     * Convert the object to a string when JSON encoded.
+     * Get the underlying string value as a Uri instance.
      *
-     * @return string
+     * @return \Illuminate\Support\Uri
+     */
+    public function toUri()
+    {
+        return Uri::of($this->value);
+    }
+
+    /**
+     * Convert the object to a string when JSON encoded.
      */
     public function jsonSerialize(): string
     {
@@ -1432,9 +1579,6 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
 
     /**
      * Determine if the given offset exists.
-     *
-     * @param  mixed  $offset
-     * @return bool
      */
     public function offsetExists(mixed $offset): bool
     {
@@ -1443,9 +1587,6 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
 
     /**
      * Get the value at the given offset.
-     *
-     * @param  mixed  $offset
-     * @return string
      */
     public function offsetGet(mixed $offset): string
     {
@@ -1454,9 +1595,6 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
 
     /**
      * Set the value at the given offset.
-     *
-     * @param  mixed  $offset
-     * @return void
      */
     public function offsetSet(mixed $offset, mixed $value): void
     {
@@ -1465,9 +1603,6 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
 
     /**
      * Unset the value at the given offset.
-     *
-     * @param  mixed  $offset
-     * @return void
      */
     public function offsetUnset(mixed $offset): void
     {

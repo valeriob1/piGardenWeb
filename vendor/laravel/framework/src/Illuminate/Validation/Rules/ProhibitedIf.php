@@ -6,20 +6,23 @@ use Closure;
 use InvalidArgumentException;
 use Stringable;
 
+use function call_user_func;
+use function is_bool;
+use function is_callable;
+
 class ProhibitedIf implements Stringable
 {
     /**
      * The condition that validates the attribute.
      *
-     * @var \Closure|bool
+     * @var (\Closure(): bool)|bool
      */
     public $condition;
 
     /**
      * Create a new prohibited validation rule based on a condition.
      *
-     * @param  \Closure|bool  $condition
-     * @return void
+     * @param  (\Closure(): bool)|bool  $condition
      *
      * @throws \InvalidArgumentException
      */

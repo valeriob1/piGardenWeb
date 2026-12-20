@@ -5,13 +5,14 @@ namespace Illuminate\Notifications\Channels;
 use Illuminate\Notifications\Notification;
 use RuntimeException;
 
+use function is_array;
+
 class DatabaseChannel
 {
     /**
      * Send the given notification.
      *
      * @param  mixed  $notifiable
-     * @param  \Illuminate\Notifications\Notification  $notification
      * @return \Illuminate\Database\Eloquent\Model
      */
     public function send($notifiable, Notification $notification)
@@ -25,7 +26,6 @@ class DatabaseChannel
      * Build an array payload for the DatabaseNotification Model.
      *
      * @param  mixed  $notifiable
-     * @param  \Illuminate\Notifications\Notification  $notification
      * @return array
      */
     protected function buildPayload($notifiable, Notification $notification)
@@ -33,12 +33,12 @@ class DatabaseChannel
         return [
             'id' => $notification->id,
             'type' => method_exists($notification, 'databaseType')
-                        ? $notification->databaseType($notifiable)
-                        : get_class($notification),
+                ? $notification->databaseType($notifiable)
+                : $notification::class,
             'data' => $this->getData($notifiable, $notification),
             'read_at' => method_exists($notification, 'initialDatabaseReadAtValue')
-                        ? $notification->initialDatabaseReadAtValue($notifiable)
-                        : null,
+                ? $notification->initialDatabaseReadAtValue($notifiable)
+                : null,
         ];
     }
 
@@ -46,7 +46,6 @@ class DatabaseChannel
      * Get the data for the notification.
      *
      * @param  mixed  $notifiable
-     * @param  \Illuminate\Notifications\Notification  $notification
      * @return array
      *
      * @throws \RuntimeException
@@ -55,7 +54,8 @@ class DatabaseChannel
     {
         if (method_exists($notification, 'toDatabase')) {
             return is_array($data = $notification->toDatabase($notifiable))
-                                ? $data : $data->data;
+                ? $data
+                : $data->data;
         }
 
         if (method_exists($notification, 'toArray')) {

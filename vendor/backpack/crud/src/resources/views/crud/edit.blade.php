@@ -17,7 +17,7 @@
         <p class="ms-2 ml-2 mb-0" bp-section="page-subheading">{!! $crud->getSubheading() ?? trans('backpack::crud.edit').' '.$crud->entity_name !!}.</p>
         @if ($crud->hasAccess('list'))
             <p class="mb-0 ms-2 ml-2" bp-section="page-subheading-back-button">
-                <small><a href="{{ url($crud->route) }}" class="d-print-none font-sm"><i class="la la-angle-double-{{ config('backpack.base.html_direction') == 'rtl' ? 'right' : 'left' }}"></i> {{ trans('backpack::crud.back_to_all') }} <span>{{ $crud->entity_name_plural }}</span></a></small>
+                <small><a href="{{ $crud->getOperationSetting('backToAllEntriesUrl') ?? url($crud->route) }}" class="d-print-none font-sm"><i class="la la-angle-double-{{ config('backpack.base.html_direction') == 'rtl' ? 'right' : 'left' }}"></i> {{ trans('backpack::crud.back_to_all') }} <span>{{ $crud->entity_name_plural }}</span></a></small>
             </p>
         @endif
     </section>
@@ -28,10 +28,13 @@
 	<div class="{{ $crud->getEditContentClass() }}">
 		{{-- Default box --}}
 
-		@include('crud::inc.grouped_errors')
+		@include('crud::inc.grouped_errors', ['id' => $id ?? 'crudForm'])
+
+		  {{-- This makes sure that all field assets are loaded. --}}
 
 		  <form method="post"
 		  		action="{{ url($crud->route.'/'.$entry->getKey()) }}"
+				id="{{ $id ?? 'crudForm' }}"
 				@if ($crud->hasUploadFields('update', $entry->getKey()))
 				enctype="multipart/form-data"
 				@endif
@@ -43,9 +46,9 @@
 
 			{{-- load the view from the application if it exists, otherwise load the one in the package --}}
 			@if(view()->exists('vendor.backpack.crud.form_content'))
-				@include('vendor.backpack.crud.form_content', ['fields' => $crud->fields(), 'action' => 'edit'])
+				@include('vendor.backpack.crud.form_content', ['fields' => $crud->fields(), 'action' => 'edit', 'id' => $id ?? 'crudForm'])
 			@else
-				@include('crud::form_content', ['fields' => $crud->fields(), 'action' => 'edit'])
+				@include('crud::form_content', ['fields' => $crud->fields(), 'action' => 'edit', 'id' => $id ?? 'crudForm'])
 			@endif
 			{{-- This makes sure that all field assets are loaded. --}}
 			<div class="d-none" id="parentLoadedAssets">{{ json_encode(Basset::loaded()) }}</div>

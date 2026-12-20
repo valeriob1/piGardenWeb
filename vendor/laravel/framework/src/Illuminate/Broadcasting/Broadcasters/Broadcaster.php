@@ -16,6 +16,11 @@ use ReflectionClass;
 use ReflectionFunction;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
+use function call_user_func;
+use function is_callable;
+use function is_null;
+use function is_string;
+
 abstract class Broadcaster implements BroadcasterContract
 {
     /**
@@ -42,7 +47,7 @@ abstract class Broadcaster implements BroadcasterContract
     /**
      * The binding registrar instance.
      *
-     * @var \Illuminate\Contracts\Routing\BindingRegistrar
+     * @var \Illuminate\Contracts\Routing\BindingRegistrar|null
      */
     protected $bindingRegistrar;
 
@@ -66,7 +71,6 @@ abstract class Broadcaster implements BroadcasterContract
      *
      * See: https://pusher.com/docs/channels/library_auth_reference/auth-signatures/#user-authentication.
      *
-     * @param  \Closure  $callback
      * @return void
      */
     public function resolveAuthenticatedUserUsing(Closure $callback)
@@ -141,11 +145,11 @@ abstract class Broadcaster implements BroadcasterContract
     {
         $callbackParameters = $this->extractParameters($callback);
 
-        return (new Collection($this->extractChannelKeys($pattern, $channel)))->reject(function ($value, $key) {
-            return is_numeric($key);
-        })->map(function ($value, $key) use ($callbackParameters) {
-            return $this->resolveBinding($key, $value, $callbackParameters);
-        })->values()->all();
+        return (new Collection($this->extractChannelKeys($pattern, $channel)))
+            ->reject(fn ($value, $key) => is_numeric($key))
+            ->map(fn ($value, $key) => $this->resolveBinding($key, $value, $callbackParameters))
+            ->values()
+            ->all();
     }
 
     /**
@@ -280,12 +284,11 @@ abstract class Broadcaster implements BroadcasterContract
     /**
      * Format the channel array into an array of strings.
      *
-     * @param  array  $channels
      * @return array
      */
     protected function formatChannels(array $channels)
     {
-        return array_map(function ($channel) {
+        return array_map(function ($channel): string {
             return (string) $channel;
         }, $channels);
     }
@@ -293,13 +296,14 @@ abstract class Broadcaster implements BroadcasterContract
     /**
      * Get the model binding registrar instance.
      *
-     * @return \Illuminate\Contracts\Routing\BindingRegistrar
+     * @return \Illuminate\Contracts\Routing\BindingRegistrar|null
      */
     protected function binder()
     {
         if (! $this->bindingRegistrar) {
             $this->bindingRegistrar = Container::getInstance()->bound(BindingRegistrar::class)
-                        ? Container::getInstance()->make(BindingRegistrar::class) : null;
+                ? Container::getInstance()->make(BindingRegistrar::class)
+                : null;
         }
 
         return $this->bindingRegistrar;

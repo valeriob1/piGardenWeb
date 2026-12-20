@@ -7,6 +7,8 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\CommandLoader\CommandLoaderInterface;
 use Symfony\Component\Console\Exception\CommandNotFoundException;
 
+use function sprintf;
+
 class ContainerCommandLoader implements CommandLoaderInterface
 {
     /**
@@ -19,16 +21,14 @@ class ContainerCommandLoader implements CommandLoaderInterface
     /**
      * A map of command names to classes.
      *
-     * @var array
+     * @var array<string, \Illuminate\Console\Command|string>
      */
     protected $commandMap;
 
     /**
      * Create a new command loader instance.
      *
-     * @param  \Psr\Container\ContainerInterface  $container
-     * @param  array  $commandMap
-     * @return void
+     * @param  array<string, \Illuminate\Console\Command|string>  $commandMap
      */
     public function __construct(ContainerInterface $container, array $commandMap)
     {
@@ -38,9 +38,6 @@ class ContainerCommandLoader implements CommandLoaderInterface
 
     /**
      * Resolve a command from the container.
-     *
-     * @param  string  $name
-     * @return \Symfony\Component\Console\Command\Command
      *
      * @throws \Symfony\Component\Console\Exception\CommandNotFoundException
      */
@@ -55,9 +52,6 @@ class ContainerCommandLoader implements CommandLoaderInterface
 
     /**
      * Determines if a command exists.
-     *
-     * @param  string  $name
-     * @return bool
      */
     public function has(string $name): bool
     {

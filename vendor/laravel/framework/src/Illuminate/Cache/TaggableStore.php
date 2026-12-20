@@ -4,12 +4,15 @@ namespace Illuminate\Cache;
 
 use Illuminate\Contracts\Cache\Store;
 
+use function func_get_args;
+use function is_array;
+
 abstract class TaggableStore implements Store
 {
     /**
      * Begin executing a new tags operation.
      *
-     * @param  array|mixed  $names
+     * @param  mixed  $names
      * @return \Illuminate\Cache\TaggedCache
      */
     public function tags($names)

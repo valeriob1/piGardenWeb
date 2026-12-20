@@ -31,7 +31,6 @@ return [
     'remember_me' => 'Remember me',
     'forgot_your_password' => 'Forgot Your Password?',
     'reset_password' => 'Reset Password',
-    'reset_link_sent' => 'If an account exists for that email address, we have emailed a password reset link to it.',
     'send_reset_link' => 'Send Password Reset Link',
     'click_here_to_reset' => 'Click here to reset your password',
     'change_password' => 'Change Password',
@@ -72,6 +71,8 @@ return [
         '408' => 'Request timeout.',
         '429' => 'Too many requests.',
         '500' => 'It\'s not you, it\'s me.',
+        '503' => 'Server is under maintenance or overloaded.',
+
     ],
 
     'password_reset' => [
@@ -89,6 +90,7 @@ return [
     'confirm_new_password' => 'Confirm new password',
     'throttled' => 'You have already requested a password reset recently. Please check your email. If you do not receive our email, please retry later.',
     'throttled_request' => 'You have exceeded the limit of tries. Please wait a few minutes and try again.',
+    'reset_link_sent' => 'If an account exists for that email address, we have emailed a password reset link to it.',
 
     'verify_email' => [
         'email_verification' => 'Email Verification',

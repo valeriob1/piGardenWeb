@@ -11,6 +11,11 @@ use Illuminate\Support\Collection;
 use InvalidArgumentException;
 use ReflectionClass;
 
+use function func_get_args;
+use function is_array;
+use function is_null;
+use function is_object;
+
 trait HasEvents
 {
     /**
@@ -18,7 +23,7 @@ trait HasEvents
      *
      * Allows for object-based events for native Eloquent events.
      *
-     * @var array
+     * @var array<string, class-string>
      */
     protected $dispatchesEvents = [];
 
@@ -27,7 +32,7 @@ trait HasEvents
      *
      * These are extra user-defined events observers may subscribe to.
      *
-     * @var array
+     * @var string[]
      */
     protected $observables = [];
 
@@ -38,7 +43,7 @@ trait HasEvents
      */
     public static function bootHasEvents()
     {
-        static::observe(static::resolveObserveAttributes());
+        static::whenBooted(fn () => static::observe(static::resolveObserveAttributes()));
     }
 
     /**
@@ -66,7 +71,7 @@ trait HasEvents
     /**
      * Register observers with the model.
      *
-     * @param  object|array|string  $classes
+     * @param  object|string[]|string  $classes
      * @return void
      *
      * @throws \RuntimeException
@@ -106,14 +111,14 @@ trait HasEvents
      * Resolve the observer's class name from an object or string.
      *
      * @param  object|string  $class
-     * @return string
+     * @return class-string
      *
      * @throws \InvalidArgumentException
      */
     private function resolveObserverClassName($class)
     {
         if (is_object($class)) {
-            return get_class($class);
+            return $class::class;
         }
 
         if (class_exists($class)) {
@@ -126,7 +131,7 @@ trait HasEvents
     /**
      * Get the observable event names.
      *
-     * @return array
+     * @return string[]
      */
     public function getObservableEvents()
     {
@@ -134,7 +139,7 @@ trait HasEvents
             [
                 'retrieved', 'creating', 'created', 'updating', 'updated',
                 'saving', 'saved', 'restoring', 'restored', 'replicating',
-                'deleting', 'deleted', 'forceDeleting', 'forceDeleted',
+                'trashed', 'deleting', 'deleted', 'forceDeleting', 'forceDeleted',
             ],
             $this->observables
         );
@@ -143,7 +148,7 @@ trait HasEvents
     /**
      * Set the observable event names.
      *
-     * @param  array  $observables
+     * @param  string[]  $observables
      * @return $this
      */
     public function setObservableEvents(array $observables)
@@ -156,7 +161,7 @@ trait HasEvents
     /**
      * Add an observable event name.
      *
-     * @param  array|mixed  $observables
+     * @param  string|string[]  $observables
      * @return void
      */
     public function addObservableEvents($observables)
@@ -169,7 +174,7 @@ trait HasEvents
     /**
      * Remove an observable event name.
      *
-     * @param  array|mixed  $observables
+     * @param  string|string[]  $observables
      * @return void
      */
     public function removeObservableEvents($observables)
@@ -230,8 +235,8 @@ trait HasEvents
      * Fire a custom model event for the given event.
      *
      * @param  string  $event
-     * @param  string  $method
-     * @return mixed|null
+     * @param  'until'|'dispatch'  $method
+     * @return array|null|void
      */
     protected function fireCustomModelEvent($event, $method)
     {
@@ -255,7 +260,7 @@ trait HasEvents
     protected function filterModelEventResults($result)
     {
         if (is_array($result)) {
-            $result = array_filter($result, function ($response) {
+            $result = array_filter($result, function ($response): bool {
                 return ! is_null($response);
             });
         }
@@ -398,7 +403,7 @@ trait HasEvents
     /**
      * Get the event map for the model.
      *
-     * @return array
+     * @return array<string, class-string>
      */
     public function dispatchesEvents()
     {
@@ -418,7 +423,6 @@ trait HasEvents
     /**
      * Set the event dispatcher instance.
      *
-     * @param  \Illuminate\Contracts\Events\Dispatcher  $dispatcher
      * @return void
      */
     public static function setEventDispatcher(Dispatcher $dispatcher)
@@ -439,8 +443,10 @@ trait HasEvents
     /**
      * Execute a callback without firing any model events for any model type.
      *
-     * @param  callable  $callback
-     * @return mixed
+     * @template TReturn
+     *
+     * @param  callable(): TReturn  $callback
+     * @return TReturn
      */
     public static function withoutEvents(callable $callback)
     {

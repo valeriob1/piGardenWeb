@@ -10,6 +10,10 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Traits\Macroable;
 use Symfony\Component\HttpFoundation\File\UploadedFile as SymfonyUploadedFile;
 
+use function is_array;
+use function is_null;
+use function is_string;
+
 class UploadedFile extends SymfonyUploadedFile
 {
     use FileHelpers, Macroable;
@@ -77,7 +81,7 @@ class UploadedFile extends SymfonyUploadedFile
      * Store the uploaded file on a filesystem disk.
      *
      * @param  string  $path
-     * @param  string|array  $name
+     * @param  array|string|null  $name
      * @param  array|string  $options
      * @return string|false
      */

@@ -8,6 +8,8 @@ use Illuminate\Queue\ListenerOptions;
 use Illuminate\Support\Stringable;
 use Symfony\Component\Console\Attribute\AsCommand;
 
+use function sprintf;
+
 #[AsCommand(name: 'queue:listen')]
 class ListenCommand extends Command
 {
@@ -24,10 +26,10 @@ class ListenCommand extends Command
                             {--force : Force the worker to run even in maintenance mode}
                             {--memory=128 : The memory limit in megabytes}
                             {--queue= : The queue to listen on}
-                            {--sleep=3 : Number of seconds to sleep when no job is available}
-                            {--rest=0 : Number of seconds to rest between jobs}
+                            {--sleep=3 : The number of seconds to sleep when no job is available}
+                            {--rest=0 : The number of seconds to rest between jobs}
                             {--timeout=60 : The number of seconds a child process can run}
-                            {--tries=1 : Number of times to attempt a job before logging it failed}';
+                            {--tries=1 : The number of times to attempt a job before logging it failed}';
 
     /**
      * The console command description.
@@ -45,9 +47,6 @@ class ListenCommand extends Command
 
     /**
      * Create a new queue listen command.
-     *
-     * @param  \Illuminate\Queue\Listener  $listener
-     * @return void
      */
     public function __construct(Listener $listener)
     {
@@ -100,8 +99,8 @@ class ListenCommand extends Command
     protected function gatherOptions()
     {
         $backoff = $this->hasOption('backoff')
-                ? $this->option('backoff')
-                : $this->option('delay');
+            ? $this->option('backoff')
+            : $this->option('delay');
 
         return new ListenerOptions(
             name: $this->option('name'),
@@ -110,21 +109,20 @@ class ListenCommand extends Command
             memory: $this->option('memory'),
             timeout: $this->option('timeout'),
             sleep: $this->option('sleep'),
-            rest: $this->option('rest'),
             maxTries: $this->option('tries'),
-            force: $this->option('force')
+            force: $this->option('force'),
+            rest: $this->option('rest')
         );
     }
 
     /**
      * Set the options on the queue listener.
      *
-     * @param  \Illuminate\Queue\Listener  $listener
      * @return void
      */
     protected function setOutputHandler(Listener $listener)
     {
-        $listener->setOutputHandler(function ($type, $line) {
+        $listener->setOutputHandler(function ($type, $line): void {
             $this->output->write($line);
         });
     }

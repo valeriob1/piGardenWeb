@@ -19,7 +19,6 @@ class Timebox
      * @template TCallReturnType
      *
      * @param  (callable($this): TCallReturnType)  $callback
-     * @param  int  $microseconds
      * @return TCallReturnType
      *
      * @throws \Throwable
@@ -36,7 +35,7 @@ class Timebox
             $exception = $caught;
         }
 
-        $remainder = intval($microseconds - ((microtime(true) - $start) * 1000000));
+        $remainder = (int) ($microseconds - ((microtime(true) - $start) * 1_000_000));
 
         if (! $this->earlyReturn && $remainder > 0) {
             $this->usleep($remainder);
@@ -76,7 +75,6 @@ class Timebox
     /**
      * Sleep for the specified number of microseconds.
      *
-     * @param  int  $microseconds
      * @return void
      */
     protected function usleep(int $microseconds)

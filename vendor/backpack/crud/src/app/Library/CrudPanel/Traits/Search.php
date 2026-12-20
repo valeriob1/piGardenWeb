@@ -4,7 +4,8 @@ namespace Backpack\CRUD\app\Library\CrudPanel\Traits;
 
 use Backpack\CRUD\ViewNamespaces;
 use Carbon\Carbon;
-use Validator;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\View;
 
 trait Search
 {
@@ -68,7 +69,11 @@ trait Search
                 case 'email':
                 case 'text':
                 case 'textarea':
-                    $query->orWhere($this->getColumnWithTableNamePrefixed($query, $column['name']), $searchOperator, '%'.$searchTerm.'%');
+                    if ($this->isTranslatableColumn($column['name'])) {
+                        $this->applyTranslatableTextSearch($query, $column['name'], $searchTerm);
+                    } else {
+                        $query->orWhere($this->getColumnWithTableNamePrefixed($query, $column['name']), $searchOperator, '%'.$searchTerm.'%');
+                    }
                     break;
 
                 case 'date':
@@ -275,32 +280,61 @@ trait Search
 
         // add the buttons as the last column
         if ($this->buttons()->where('stack', 'line')->count()) {
-            $row_items[] = \View::make('crud::inc.button_stack', ['stack' => 'line'])
+            $crudTableId = request()->input('datatable_id', 'crudTable');
+
+            $row_items[] = View::make('crud::inc.button_stack', ['stack' => 'line'])
                                 ->with('crud', $this)
                                 ->with('entry', $entry)
                                 ->with('row_number', $rowNumber)
+                                ->with('crudTableId', $crudTableId)
                                 ->render();
         }
 
-        // add the bulk actions checkbox to the first column
-        if ($this->getOperationSetting('bulkActions')) {
-            $bulk_actions_checkbox = \View::make('crud::columns.inc.bulk_actions_checkbox', ['entry' => $entry])->render();
-            $row_items[0] = $bulk_actions_checkbox.$row_items[0];
+        // first column visible in the table; the client may override via
+        // `_bp_first_visible_column` to account for runtime hides (colvis, persisted state)
+        $firstVisibleColumnIndex = 0;
+        $columnPosition = 0;
+        foreach ($this->columns() as $col) {
+            $exportOnly = $col['exportOnlyColumn'] ?? false;
+            $visibleInTable = $col['visibleInTable'] ?? ($exportOnly ? false : true);
+            if (! $exportOnly && $visibleInTable !== false) {
+                $firstVisibleColumnIndex = $columnPosition;
+                break;
+            }
+            $columnPosition++;
+        }
+        // strict validation: scalar digit string within the row_items index range
+        $clientHint = request()->input('_bp_first_visible_column');
+        if (is_scalar($clientHint) && ctype_digit((string) $clientHint)) {
+            $clientHint = (int) $clientHint;
+            $maxIndex = count($row_items) - 1;
+            if ($clientHint >= 0 && $clientHint <= $maxIndex) {
+                $firstVisibleColumnIndex = $clientHint;
+            }
+        }
+        if (! isset($row_items[$firstVisibleColumnIndex])) {
+            $firstVisibleColumnIndex = 0;
         }
 
-        // add the details_row button to the first column
-        if ($this->getOperationSetting('detailsRow')) {
-            $details_row_button = \View::make('crud::columns.inc.details_row_button')
+        // add the bulk actions checkbox to the first visible column - but only if we have columns
+        if ($this->getOperationSetting('bulkActions') && ! empty($row_items)) {
+            $bulk_actions_checkbox = View::make('crud::columns.inc.bulk_actions_checkbox', ['entry' => $entry])->render();
+            $row_items[$firstVisibleColumnIndex] = $bulk_actions_checkbox.$row_items[$firstVisibleColumnIndex];
+        }
+
+        // add the details_row button to the first visible column - but only if we have columns
+        if ($this->getOperationSetting('detailsRow') && ! empty($row_items)) {
+            $details_row_button = View::make('crud::columns.inc.details_row_button')
                                            ->with('crud', $this)
                                            ->with('entry', $entry)
                                            ->with('row_number', $rowNumber)
                                            ->render();
-            $row_items[0] = $details_row_button.$row_items[0];
+            $row_items[$firstVisibleColumnIndex] = $details_row_button.$row_items[$firstVisibleColumnIndex];
         }
 
-        if ($this->getResponsiveTable()) {
+        if ($this->getResponsiveTable() && ! empty($row_items)) {
             $responsiveTableTrigger = '<div class="dtr-control d-none cursor-pointer"></div>';
-            $row_items[0] = $responsiveTableTrigger.$row_items[0];
+            $row_items[$firstVisibleColumnIndex] = $responsiveTableTrigger.$row_items[$firstVisibleColumnIndex];
         }
 
         return $row_items;
@@ -384,7 +418,7 @@ trait Search
             $view = 'crud::columns.text'; // fallback to text column
         }
 
-        return \View::make($view)
+        return View::make($view)
             ->with('crud', $this)
             ->with('column', $column)
             ->with('entry', $entry)
@@ -404,17 +438,63 @@ trait Search
     public function getEntriesAsJsonForDatatables($entries, $totalRows, $filteredRows, $startIndex = false)
     {
         $rows = [];
+        $rowAttributes = $this->getOperationSetting('rowAttributes');
 
-        foreach ($entries as $row) {
-            $rows[] = $this->getRowViews($row, $startIndex === false ? false : ++$startIndex);
+        // Resolve the callable once, outside the loop.
+        // Supports both closures (controller usage) and invokable class names (config usage).
+        $rowAttributesCallable = $this->resolveRowAttributesCallable($rowAttributes);
+
+        foreach ($entries as $index => $row) {
+            $cells = $this->getRowViews($row, $startIndex === false ? false : ++$startIndex);
+
+            // If a rowAttributes callable is configured, allow developers to add custom
+            // HTML attributes to each <tr> element via DataTables' native DT_RowAttr.
+            if ($rowAttributesCallable !== null) {
+                $attrs = $rowAttributesCallable($row);
+                if (! empty($attrs)) {
+                    // Convert the row to an object so that DataTables processes
+                    // DT_RowAttr automatically — numeric keys preserve cell order.
+                    $rowObj = (object) $cells;
+                    $rowObj->DT_RowAttr = $attrs;
+                    $rows[] = $rowObj;
+                    continue;
+                }
+            }
+
+            $rows[] = $cells;
         }
 
-        return [
+        $result = [
             'draw' => (isset($this->getRequest()['draw']) ? (int) $this->getRequest()['draw'] : 0),
             'recordsTotal' => $totalRows,
             'recordsFiltered' => $filteredRows,
             'data' => $rows,
         ];
+
+        return $result;
+    }
+
+    /**
+     * Resolve the rowAttributes setting into a callable.
+     *
+     * Supports:
+     * - A Closure (typical when set via setOperationSetting in a controller).
+     * - An invokable class name string (required in config files for config:cache safety).
+     *
+     * @param  mixed  $rowAttributes
+     * @return callable|null
+     */
+    private function resolveRowAttributesCallable($rowAttributes)
+    {
+        if ($rowAttributes instanceof \Closure) {
+            return $rowAttributes;
+        }
+
+        if (is_string($rowAttributes) && class_exists($rowAttributes)) {
+            return app($rowAttributes);
+        }
+
+        return null;
     }
 
     /**
@@ -427,6 +507,35 @@ trait Search
     public function getColumnWithTableNamePrefixed($query, $column)
     {
         return $query->getModel()->getTable().'.'.$column;
+    }
+
+    private function isTranslatableColumn(string $columnName): bool
+    {
+        return $this->model->translationEnabled()
+            && method_exists($this->model, 'isTranslatableAttribute')
+            && $this->model->isTranslatableAttribute($columnName);
+    }
+
+    private function getTranslatableSearchLocales(): array
+    {
+        return array_values(array_unique(array_filter([
+            app()->getLocale(),
+            config('app.fallback_locale'),
+            ...array_keys(config('backpack.crud.locales', [])),
+        ])));
+    }
+
+    private function applyTranslatableTextSearch($query, string $columnName, string $searchTerm): void
+    {
+        $table = $this->model->getTable();
+        $grammar = $this->model->getConnection()->getQueryGrammar();
+
+        $query->orWhere(function ($q) use ($table, $columnName, $searchTerm, $grammar) {
+            foreach ($this->getTranslatableSearchLocales() as $locale) {
+                $wrapped = $grammar->wrap("{$table}.{$columnName}->{$locale}");
+                $q->orWhereRaw("lower({$wrapped}) like lower(?)", ['%'.$searchTerm.'%']);
+            }
+        });
     }
 
     private function isJsonColumnType(string $columnName)

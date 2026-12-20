@@ -4,6 +4,8 @@ namespace Illuminate\Broadcasting;
 
 use Illuminate\Contracts\Events\Dispatcher;
 
+use function Illuminate\Support\enum_value;
+
 class PendingBroadcast
 {
     /**
@@ -14,35 +16,27 @@ class PendingBroadcast
     protected $events;
 
     /**
-     * The event instance.
-     *
-     * @var mixed
-     */
-    protected $event;
-
-    /**
      * Create a new pending broadcast instance.
      *
-     * @param  \Illuminate\Contracts\Events\Dispatcher  $events
-     * @param  mixed  $event
-     * @return void
+     * @param  mixed  $event  The event instance.
      */
-    public function __construct(Dispatcher $events, $event)
-    {
-        $this->event = $event;
+    public function __construct(
+        Dispatcher $events,
+        protected $event,
+    ) {
         $this->events = $events;
     }
 
     /**
      * Broadcast the event using a specific broadcaster.
      *
-     * @param  string|null  $connection
+     * @param  \UnitEnum|string|null  $connection
      * @return $this
      */
     public function via($connection = null)
     {
         if (method_exists($this->event, 'broadcastVia')) {
-            $this->event->broadcastVia($connection);
+            $this->event->broadcastVia(enum_value($connection));
         }
 
         return $this;

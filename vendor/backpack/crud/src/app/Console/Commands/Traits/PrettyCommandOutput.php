@@ -2,8 +2,7 @@
 
 namespace Backpack\CRUD\app\Console\Commands\Traits;
 
-use Artisan;
-use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Artisan;
 use Symfony\Component\Console\Terminal;
 use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
@@ -63,11 +62,7 @@ trait PrettyCommandOutput
 
         $this->echo('info', $beforeNotice);
 
-        try {
-            Artisan::call($command, $arguments);
-        } catch (Exception $e) {
-            throw new ProcessFailedException($e);
-        }
+        Artisan::call($command, $arguments);
 
         if ($this->progressBar ?? null) {
             $this->progressBar->advance();
@@ -114,7 +109,7 @@ trait PrettyCommandOutput
     /**
      * List choice element.
      *
-     * @return void
+     * @return mixed
      */
     public function listChoice(string $question, array $options, string $default = 'no', ?string $hint = null)
     {
@@ -146,7 +141,9 @@ trait PrettyCommandOutput
                 $text = "$text <fg=gray>[<fg=$background>$title</>]</>";
             }
 
-            return $this->line("  $text");
+            $this->line("  $text");
+
+            return;
         }
 
         $this->line(sprintf("  <fg=$foreground;bg=$background> %s </> $text", strtoupper($title)));

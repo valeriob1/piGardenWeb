@@ -13,6 +13,10 @@ use PHPUnit\Framework\Assert as PHPUnit;
 use PHPUnit\Framework\ExpectationFailedException;
 use Throwable;
 
+use function in_array;
+use function is_string;
+use function sprintf;
+
 /**
  * @mixin \Illuminate\Foundation\Exceptions\Handler
  */
@@ -37,9 +41,7 @@ class ExceptionHandlerFake implements ExceptionHandler, Fake
     /**
      * Create a new exception handler fake.
      *
-     * @param  \Illuminate\Contracts\Debug\ExceptionHandler  $handler
      * @param  list<class-string<\Throwable>>  $exceptions
-     * @return void
      */
     public function __construct(
         protected ExceptionHandler $handler,
@@ -72,8 +74,9 @@ class ExceptionHandlerFake implements ExceptionHandler, Fake
         );
 
         if (is_string($exception)) {
-            Assert::assertTrue(
-                in_array($exception, array_map('get_class', $this->reported), true),
+            Assert::assertContains(
+                $exception,
+                array_map(get_class(...), $this->reported),
                 $message,
             );
 
@@ -82,7 +85,7 @@ class ExceptionHandlerFake implements ExceptionHandler, Fake
 
         Assert::assertTrue(
             (new Collection($this->reported))->contains(
-                fn (Throwable $e) => $this->firstClosureParameterType($exception) === get_class($e)
+                fn (Throwable $e): bool => $this->firstClosureParameterType($exception) === $e::class
                     && $exception($e) === true,
             ), $message,
         );
@@ -91,7 +94,6 @@ class ExceptionHandlerFake implements ExceptionHandler, Fake
     /**
      * Assert the number of exceptions that have been reported.
      *
-     * @param  int  $count
      * @return void
      */
     public function assertReportedCount(int $count)
@@ -109,12 +111,14 @@ class ExceptionHandlerFake implements ExceptionHandler, Fake
      *
      * @param  (\Closure(\Throwable): bool)|class-string<\Throwable>  $exception
      * @return void
+     *
+     * @throws \PHPUnit\Framework\ExpectationFailedException
      */
     public function assertNotReported(Closure|string $exception)
     {
         try {
             $this->assertReported($exception);
-        } catch (ExpectationFailedException $e) {
+        } catch (ExpectationFailedException) {
             return;
         }
 
@@ -135,7 +139,7 @@ class ExceptionHandlerFake implements ExceptionHandler, Fake
             $this->reported,
             sprintf(
                 'The following exceptions were reported: %s.',
-                implode(', ', array_map('get_class', $this->reported)),
+                implode(', ', array_map(get_class(...), $this->reported)),
             ),
         );
     }
@@ -145,6 +149,8 @@ class ExceptionHandlerFake implements ExceptionHandler, Fake
      *
      * @param  \Throwable  $e
      * @return void
+     *
+     * @throws \Throwable
      */
     public function report($e)
     {
@@ -168,12 +174,11 @@ class ExceptionHandlerFake implements ExceptionHandler, Fake
     /**
      * Determine if the given exception is faked.
      *
-     * @param  \Throwable  $e
      * @return bool
      */
     protected function isFakedException(Throwable $e)
     {
-        return count($this->exceptions) === 0 || in_array(get_class($e), $this->exceptions, true);
+        return $this->exceptions === [] || in_array($e::class, $this->exceptions, true);
     }
 
     /**
@@ -213,7 +218,6 @@ class ExceptionHandlerFake implements ExceptionHandler, Fake
      * Render an exception to the console.
      *
      * @param  \Symfony\Component\Console\Output\OutputInterface  $output
-     * @param  \Throwable  $e
      * @return void
      */
     public function renderForConsole($output, Throwable $e)
@@ -250,9 +254,18 @@ class ExceptionHandlerFake implements ExceptionHandler, Fake
     }
 
     /**
+     * Get the exceptions that have been reported.
+     *
+     * @return list<\Throwable>
+     */
+    public function reported()
+    {
+        return $this->reported;
+    }
+
+    /**
      * Set the "original" handler that should be used by the fake.
      *
-     * @param  \Illuminate\Contracts\Debug\ExceptionHandler  $handler
      * @return $this
      */
     public function setHandler(ExceptionHandler $handler)
@@ -265,7 +278,6 @@ class ExceptionHandlerFake implements ExceptionHandler, Fake
     /**
      * Handle dynamic method calls to the handler.
      *
-     * @param  string  $method
      * @param  array<string, mixed>  $parameters
      * @return mixed
      */

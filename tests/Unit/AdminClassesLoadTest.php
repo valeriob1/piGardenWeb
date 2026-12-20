@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -14,9 +15,7 @@ use PHPUnit\Framework\TestCase;
  */
 class AdminClassesLoadTest extends TestCase
 {
-    /**
-     * @dataProvider adminClasses
-     */
+    #[DataProvider('adminClasses')]
     public function testAdminClassLoads(string $class)
     {
         $this->assertTrue(class_exists($class), "$class should autoload (Backpack traits must resolve)");

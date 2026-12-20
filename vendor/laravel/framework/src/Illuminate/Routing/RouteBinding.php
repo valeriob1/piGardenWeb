@@ -4,8 +4,10 @@ namespace Illuminate\Routing;
 
 use Closure;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
+
+use function is_null;
+use function is_string;
 
 class RouteBinding
 {
@@ -68,9 +70,9 @@ class RouteBinding
             // throw a not found exception otherwise we will return the instance.
             $instance = $container->make($class);
 
-            $routeBindingMethod = $route?->allowsTrashedBindings() && in_array(SoftDeletes::class, class_uses_recursive($instance))
-                        ? 'resolveSoftDeletableRouteBinding'
-                        : 'resolveRouteBinding';
+            $routeBindingMethod = $route?->allowsTrashedBindings() && $instance::isSoftDeletable()
+                ? 'resolveSoftDeletableRouteBinding'
+                : 'resolveRouteBinding';
 
             if ($model = $instance->{$routeBindingMethod}($value)) {
                 return $model;

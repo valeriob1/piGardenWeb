@@ -9,24 +9,27 @@ use Illuminate\Broadcasting\BroadcastException;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
+use function sprintf;
+
 /**
  * @author Matthew Hall (matthall28@gmail.com)
  * @author Taylor Otwell (taylor@laravel.com)
+ *
+ * @template TClient of \Ably\AblyRest
  */
 class AblyBroadcaster extends Broadcaster
 {
     /**
      * The AblyRest SDK instance.
      *
-     * @var \Ably\AblyRest
+     * @var TClient
      */
     protected $ably;
 
     /**
      * Create a new broadcaster instance.
      *
-     * @param  \Ably\AblyRest  $ably
-     * @return void
+     * @param  TClient  $ably
      */
     public function __construct(AblyRest $ably)
     {
@@ -78,8 +81,8 @@ class AblyBroadcaster extends Broadcaster
         $user = $this->retrieveUser($request, $channelName);
 
         $broadcastIdentifier = method_exists($user, 'getAuthIdentifierForBroadcasting')
-                    ? $user->getAuthIdentifierForBroadcasting()
-                    : $user->getAuthIdentifier();
+            ? $user->getAuthIdentifierForBroadcasting()
+            : $user->getAuthIdentifier();
 
         $signature = $this->generateAblySignature(
             $request->channel_name,
@@ -116,9 +119,7 @@ class AblyBroadcaster extends Broadcaster
     /**
      * Broadcast the given event.
      *
-     * @param  array  $channels
      * @param  string  $event
-     * @param  array  $payload
      * @return void
      *
      * @throws \Illuminate\Broadcasting\BroadcastException
@@ -142,12 +143,11 @@ class AblyBroadcaster extends Broadcaster
      * Build an Ably message object for broadcasting.
      *
      * @param  string  $event
-     * @param  array  $payload
      * @return \Ably\Models\Message
      */
     protected function buildAblyMessage($event, array $payload = [])
     {
-        return tap(new AblyMessage, function ($message) use ($event, $payload) {
+        return tap(new AblyMessage, function ($message) use ($event, $payload): void {
             $message->name = $event;
             $message->data = $payload;
             $message->connectionKey = data_get($payload, 'socket');
@@ -175,8 +175,8 @@ class AblyBroadcaster extends Broadcaster
     {
         if ($this->isGuardedChannel($channel)) {
             return str_starts_with($channel, 'private-')
-                        ? Str::replaceFirst('private-', '', $channel)
-                        : Str::replaceFirst('presence-', '', $channel);
+                ? Str::replaceFirst('private-', '', $channel)
+                : Str::replaceFirst('presence-', '', $channel);
         }
 
         return $channel;
@@ -185,7 +185,6 @@ class AblyBroadcaster extends Broadcaster
     /**
      * Format the channel array into an array of strings.
      *
-     * @param  array  $channels
      * @return array
      */
     protected function formatChannels(array $channels)
@@ -226,7 +225,7 @@ class AblyBroadcaster extends Broadcaster
     /**
      * Get the underlying Ably SDK instance.
      *
-     * @return \Ably\AblyRest
+     * @return TClient
      */
     public function getAbly()
     {
@@ -236,7 +235,7 @@ class AblyBroadcaster extends Broadcaster
     /**
      * Set the underlying Ably SDK instance.
      *
-     * @param  \Ably\AblyRest  $ably
+     * @param  TClient  $ably
      * @return void
      */
     public function setAbly($ably)

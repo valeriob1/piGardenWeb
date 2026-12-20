@@ -7,18 +7,16 @@ use Illuminate\Contracts\Validation\Rule;
 use Illuminate\Contracts\Validation\ValidatorAwareRule;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Traits\Conditionable;
+use Stringable;
 use TypeError;
 
-class Enum implements Rule, ValidatorAwareRule
+use function Illuminate\Support\enum_value;
+use function in_array;
+use function is_null;
+
+class Enum implements Rule, ValidatorAwareRule, Stringable
 {
     use Conditionable;
-
-    /**
-     * The type of the enum.
-     *
-     * @var class-string
-     */
-    protected $type;
 
     /**
      * The current validator instance.
@@ -44,12 +42,10 @@ class Enum implements Rule, ValidatorAwareRule
     /**
      * Create a new rule instance.
      *
-     * @param  class-string  $type
-     * @return void
+     * @param  class-string<\UnitEnum>  $type  The type of the enum.
      */
-    public function __construct($type)
+    public function __construct(protected $type)
     {
-        $this->type = $type;
     }
 
     /**
@@ -144,5 +140,25 @@ class Enum implements Rule, ValidatorAwareRule
         $this->validator = $validator;
 
         return $this;
+    }
+
+    /**
+     * Convert the rule to a validation string.
+     *
+     * @return string
+     */
+    public function __toString()
+    {
+        $cases = ! empty($this->only)
+            ? $this->only
+            : array_filter($this->type::cases(), fn ($case): bool => ! in_array($case, $this->except, true));
+
+        $values = array_map(function ($case): string {
+            $value = enum_value($case);
+
+            return '"'.str_replace('"', '""', (string) $value).'"';
+        }, $cases);
+
+        return 'in:'.implode(',', $values);
     }
 }

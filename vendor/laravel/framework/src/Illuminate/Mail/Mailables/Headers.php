@@ -3,7 +3,7 @@
 namespace Illuminate\Mail\Mailables;
 
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
+use Illuminate\Support\Stringable;
 use Illuminate\Support\Traits\Conditionable;
 
 class Headers
@@ -34,11 +34,6 @@ class Headers
     /**
      * Create a new instance of headers for a message.
      *
-     * @param  string|null  $messageId
-     * @param  array  $references
-     * @param  array  $text
-     * @return void
-     *
      * @named-arguments-supported
      */
     public function __construct(?string $messageId = null, array $references = [], array $text = [])
@@ -51,7 +46,6 @@ class Headers
     /**
      * Set the message ID.
      *
-     * @param  string  $messageId
      * @return $this
      */
     public function messageId(string $messageId)
@@ -64,7 +58,6 @@ class Headers
     /**
      * Set the message IDs referenced by this message.
      *
-     * @param  array  $references
      * @return $this
      */
     public function references(array $references)
@@ -77,7 +70,6 @@ class Headers
     /**
      * Set the headers for this message.
      *
-     * @param  array  $text
      * @return $this
      */
     public function text(array $text)
@@ -89,13 +81,11 @@ class Headers
 
     /**
      * Get the references header as a string.
-     *
-     * @return string
      */
     public function referencesString(): string
     {
         return (new Collection($this->references))
-            ->map(fn ($messageId) => Str::of($messageId)->start('<')->finish('>')->value())
+            ->map(fn ($messageId) => (new Stringable($messageId))->start('<')->finish('>')->value())
             ->implode(' ');
     }
 }

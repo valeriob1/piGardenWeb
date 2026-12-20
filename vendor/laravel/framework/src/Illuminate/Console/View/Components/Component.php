@@ -13,13 +13,6 @@ use function Termwind\renderUsing;
 abstract class Component
 {
     /**
-     * The output style implementation.
-     *
-     * @var \Illuminate\Console\OutputStyle
-     */
-    protected $output;
-
-    /**
      * The list of mutators to apply on the view data.
      *
      * @var array<int, callable(string): string>
@@ -29,12 +22,10 @@ abstract class Component
     /**
      * Creates a new component instance.
      *
-     * @param  \Illuminate\Console\OutputStyle  $output
-     * @return void
+     * @param  \Illuminate\Console\OutputStyle  $output  The output style implementation.
      */
-    public function __construct($output)
+    public function __construct(protected $output)
     {
-        $this->output = $output;
     }
 
     /**
@@ -57,7 +48,7 @@ abstract class Component
      *
      * @param  string  $view
      * @param  array  $data
-     * @return void
+     * @return string
      */
     protected function compile($view, $data)
     {
@@ -67,7 +58,7 @@ abstract class Component
 
         include __DIR__."/../../resources/views/components/$view.php";
 
-        return tap(ob_get_contents(), function () {
+        return tap(ob_get_contents(), function (): void {
             ob_end_clean();
         });
     }
@@ -104,7 +95,7 @@ abstract class Component
      */
     protected function usingQuestionHelper($callable)
     {
-        $property = with(new ReflectionClass(OutputStyle::class))
+        $property = (new ReflectionClass(OutputStyle::class))
             ->getParentClass()
             ->getProperty('questionHelper');
 

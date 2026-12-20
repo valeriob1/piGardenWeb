@@ -40,6 +40,12 @@ php artisan migrate --force || true
 # Spatie throws PermissionDoesNotExist and the dashboard 500s on a fresh DB.
 php artisan db:seed --class=PermissionsSeeder --force || true
 php artisan storage:link 2>/dev/null || true
+# Basset (Backpack's asset cache) lives in the persisted storage volume. Its
+# cache map changes format between Basset majors (v1 -> v2 came with
+# Backpack 7) and an old map makes every admin page 500, so rebuild it on
+# every start. If the CDN download fails, clear at least: Basset then fetches
+# the assets again on the first request.
+php artisan basset:fresh || php artisan basset:clear || true
 php artisan config:cache || true
 php artisan view:cache || true
 

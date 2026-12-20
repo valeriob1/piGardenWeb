@@ -4,6 +4,8 @@ namespace Illuminate\Console\View\Components;
 
 use Symfony\Component\Console\Question\Question;
 
+use function is_callable;
+
 class AskWithCompletion extends Component
 {
     /**
@@ -11,7 +13,7 @@ class AskWithCompletion extends Component
      *
      * @param  string  $question
      * @param  array|callable  $choices
-     * @param  string  $default
+     * @param  string|null  $default
      * @return mixed
      */
     public function render($question, $choices, $default = null)

@@ -2,7 +2,9 @@
 
 namespace Backpack\CRUD\app\Http\Controllers\Operations;
 
+use Backpack\CRUD\app\Library\CrudPanel\Hooks\Facades\LifecycleHook;
 use Illuminate\Support\Facades\Route;
+use Prologue\Alerts\Facades\Alert;
 
 trait CreateOperation
 {
@@ -35,12 +37,12 @@ trait CreateOperation
     {
         $this->crud->allowAccess('create');
 
-        $this->crud->operation('create', function () {
+        LifecycleHook::hookInto('create:before_setup', function () {
             $this->crud->loadDefaultOperationSettingsFromConfig();
             $this->crud->setupDefaultSaveActions();
         });
 
-        $this->crud->operation('list', function () {
+        LifecycleHook::hookInto('list:before_setup', function () {
             $this->crud->addButton('top', 'create', 'view', 'crud::buttons.create');
         });
     }
@@ -53,6 +55,10 @@ trait CreateOperation
     public function create()
     {
         $this->crud->hasAccessOrFail('create');
+
+        if ($backToAllEntriesUrl = backpack_safe_redirect_url(request('_backToAllEntriesUrl'))) {
+            $this->crud->setOperationSetting('backToAllEntriesUrl', $backToAllEntriesUrl);
+        }
 
         // prepare the fields you need to show
         $this->data['crud'] = $this->crud;
@@ -83,7 +89,7 @@ trait CreateOperation
         $this->data['entry'] = $this->crud->entry = $item;
 
         // show a success message
-        \Alert::success(trans('backpack::crud.insert_success'))->flash();
+        Alert::success(trans('backpack::crud.insert_success'))->flash();
 
         // save the redirect choice for next time
         $this->crud->setSaveAction();

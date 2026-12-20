@@ -10,7 +10,6 @@ class SingleFile extends Uploader
 {
     public function uploadFiles(Model $entry, $value = null)
     {
-        $value = $value ?? CrudPanelFacade::getRequest()->file($this->getName());
         $previousFile = $this->getPreviousFiles($entry);
 
         if ($value === false && $previousFile) {
@@ -40,6 +39,7 @@ class SingleFile extends Uploader
         return $previousFile;
     }
 
+    /** @codeCoverageIgnore */
     public function uploadRepeatableFiles($values, $previousRepeatableValues, $entry = null)
     {
         $ownedFiles = $this->getStoredFilesList($previousRepeatableValues);
@@ -79,17 +79,17 @@ class SingleFile extends Uploader
     /**
      * Single file uploaders send no value when they are not dirty.
      */
-    protected function shouldKeepPreviousValueUnchanged(Model $entry, $entryValue): bool
+    public function shouldKeepPreviousValueUnchanged(Model $entry, $entryValue): bool
     {
         return is_string($entryValue);
     }
 
-    protected function hasDeletedFiles($entryValue): bool
+    public function hasDeletedFiles($entryValue): bool
     {
         return $entryValue === null;
     }
 
-    protected function shouldUploadFiles($value): bool
+    public function shouldUploadFiles($value): bool
     {
         return is_a($value, 'Illuminate\Http\UploadedFile', true);
     }

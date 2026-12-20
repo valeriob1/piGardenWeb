@@ -8,14 +8,12 @@ use Symfony\Component\Mime\MimeTypes;
 class MimeType
 {
     /**
-     * The mime types instance.
-     *
-     * @var \Symfony\Component\Mime\MimeTypes|null
+     * The MIME types instance.
      */
-    private static $mime;
+    private static ?\Symfony\Component\Mime\MimeTypes $mime = null;
 
     /**
-     * Get the mime types instance.
+     * Get the MIME types instance.
      *
      * @return \Symfony\Component\Mime\MimeTypesInterface
      */
@@ -42,7 +40,7 @@ class MimeType
     }
 
     /**
-     * Get the MIME type for a given extension or return all mimes.
+     * Get the MIME type for a given extension or return all MIME types.
      *
      * @param  string  $extension
      * @return string

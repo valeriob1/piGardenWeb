@@ -14,6 +14,7 @@ return [
     */
 
     // Forms
+    'save_action_save_and_list' => 'Save and list items',
     'save_action_save_and_new' => 'Save and new item',
     'save_action_save_and_edit' => 'Save and edit this item',
     'save_action_save_and_back' => 'Save and back',
@@ -61,6 +62,7 @@ return [
     // Bulk actions
     'bulk_no_entries_selected_title' => 'No entries selected',
     'bulk_no_entries_selected_message' => 'Please select one or more items to perform a bulk action on them.',
+    'bulk_operation_are_you_sure' => 'Are you sure you want to perform this action on these :number entries?',
 
     // Bulk delete
     'bulk_delete_are_you_sure' => 'Are you sure you want to delete these :number entries?',
@@ -169,8 +171,16 @@ return [
     'new_item' => 'New Item',
     'select_entry' => 'Select an entry',
     'select_entries' => 'Select entries',
+    'select_value_not_in_options' => 'The current value is not available in the list of options.',
     'upload_multiple_files_selected' => 'Files selected. After save, they will show up above.',
     'upload_file_type_not_allowed' => 'The file type ":extension" is not allowed.',
+    'image_file_too_big' => 'Please pick an image smaller than :size bytes.',
+    'image_not_an_image' => '<strong>Please choose an image file</strong><br>The file you\'ve chosen does not look like an image.',
+    'date_picker_wrong_format' => '<strong>Whoops!</strong><br>Sorry we did not recognise that date format, please make sure it uses a yyyy mm dd combination.',
+    'video_unknown_error' => 'An unknown error occurred, please try again.',
+    'video_invalid_url' => 'Please post a valid YouTube or Vimeo URL.',
+    'video_id_not_detected' => 'We could not detect a YouTube or Vimeo ID, please try obtaining the URL again.',
+    'video_still_loading' => '<strong>Please wait.</strong><br>Video details are still loading, please wait a moment or try again.',
 
     //Table field
     'table_cant_add' => 'Cannot add new :entity',
@@ -190,8 +200,17 @@ return [
     // returned when no translations found in select inputs
     'empty_translations' => '(empty)',
 
-    // The pivot selector required validation message
-    'pivot_selector_required_validation_message' => 'The pivot field is required.',
+    // Date & time localization for air-datepicker
+    'date_time' => [
+        'days' => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+        'daysShort' => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+        'daysMin' => ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'],
+        'months' => ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+        'monthsShort' => ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+        'dateFormat' => 'MM/dd/yyyy',
+        'timeFormat' => 'hh:mm aa',
+        'firstDay' => 0, // 0 = Sunday
+    ],
 
     // Quick button messages
     'quick_button_ajax_error_title' => 'Request Failed!',

@@ -4,6 +4,8 @@ namespace Illuminate\Queue\Jobs;
 
 use Illuminate\Support\Str;
 
+use function is_string;
+
 class JobName
 {
     /**
@@ -28,6 +30,22 @@ class JobName
     {
         if (! empty($payload['displayName'])) {
             return $payload['displayName'];
+        }
+
+        return $name;
+    }
+
+    /**
+     * Get the class name for queued job class.
+     *
+     * @param  string  $name
+     * @param  array<string, mixed>  $payload
+     * @return string
+     */
+    public static function resolveClassName($name, $payload)
+    {
+        if (is_string($payload['data']['commandName'] ?? null)) {
+            return $payload['data']['commandName'];
         }
 
         return $name;

@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
+/** @codeCoverageIgnore */
 class SingleBase64Image extends Uploader
 {
     private const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'];
@@ -29,7 +30,6 @@ class SingleBase64Image extends Uploader
 
     public function uploadFiles(Model $entry, $value = null)
     {
-        $value = $value ?? CRUD::getRequest()->get($this->getName());
         $previousImage = $this->getPreviousFiles($entry);
 
         if (! $value && $previousImage) {
@@ -39,7 +39,6 @@ class SingleBase64Image extends Uploader
         }
 
         $decoded = $this->validateAndDecodeBase64Image((string) $value);
-
         if ($decoded !== false) {
             // get the name first, so an image that is not allowed does not remove the previous one
             $finalPath = $this->getPath().$this->getFileName($value);
@@ -58,33 +57,26 @@ class SingleBase64Image extends Uploader
 
     public function uploadRepeatableFiles($values, $previousRepeatableValues, $entry = null)
     {
-        // name all the images before storing any, so an image that is not allowed does not leave the others behind
-        $imagesToStore = [];
+        $ownedFiles = $this->getStoredFilesList($previousRepeatableValues);
+        $newImageRows = [];
 
         foreach ($values as $row => $rowValue) {
             if (is_string($rowValue) && Str::startsWith($rowValue, 'data:')) {
+                $newImageRows[] = $row;
                 $decoded = $this->validateAndDecodeBase64Image($rowValue);
+                $values[$row] = null;
 
-                // images that are not valid are not stored
-                $imagesToStore[$row] = $decoded === false ? null : [$decoded, $this->getPath().$this->getFileName($rowValue)];
-            }
-        }
-
-        $ownedFiles = $this->getStoredFilesList($previousRepeatableValues);
-
-        foreach ($imagesToStore as $row => $image) {
-            $values[$row] = null;
-
-            if ($image !== null) {
-                [$decoded, $finalPath] = $image;
-                Storage::disk($this->getDisk())->put($finalPath, $decoded);
-                $values[$row] = $finalPath;
+                if ($decoded !== false) {
+                    $finalPath = $this->getPath().$this->getFileName($rowValue);
+                    Storage::disk($this->getDisk())->put($finalPath, $decoded);
+                    $values[$row] = $finalPath;
+                }
             }
         }
 
         // any other value can only reference an image this entry already owns
         foreach ($values as $row => $rowValue) {
-            if (! array_key_exists($row, $imagesToStore)) {
+            if (! in_array($row, $newImageRows, true)) {
                 $values[$row] = $this->pullOwnedFile($rowValue, $ownedFiles);
             }
         }
@@ -99,13 +91,18 @@ class SingleBase64Image extends Uploader
         return $values;
     }
 
-    protected function shouldUploadFiles($value): bool
+    public function shouldUploadFiles($value): bool
     {
         return $value && is_string($value) && (bool) preg_match('#^data:image/(jpeg|png|gif|webp|avif);base64,#i', $value);
     }
 
-    protected function shouldKeepPreviousValueUnchanged(Model $entry, $entryValue): bool
+    public function shouldKeepPreviousValueUnchanged(Model $entry, $entryValue): bool
     {
         return $entry->exists && is_string($entryValue) && ! Str::startsWith($entryValue, 'data:image');
+    }
+
+    public function getUploadedFilesFromRequest()
+    {
+        return CRUD::getRequest()->input($this->getNameForRequest());
     }
 }

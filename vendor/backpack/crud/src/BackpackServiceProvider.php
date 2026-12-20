@@ -5,13 +5,13 @@ namespace Backpack\CRUD;
 use Backpack\Basset\Facades\Basset;
 use Backpack\CRUD\app\Http\Middleware\EnsureEmailVerification;
 use Backpack\CRUD\app\Http\Middleware\ThrottlePasswordRecovery;
-use Backpack\CRUD\app\Library\CrudPanel\CrudPanel;
 use Backpack\CRUD\app\Library\Database\DatabaseSchema;
 use Backpack\CRUD\app\Library\Uploaders\Support\UploadersRepository;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\View\Compilers\BladeCompiler;
@@ -32,6 +32,7 @@ class BackpackServiceProvider extends ServiceProvider
         app\Console\Commands\Addons\RequireDevTools::class,
         app\Console\Commands\Addons\RequireEditableColumns::class,
         app\Console\Commands\Addons\RequirePro::class,
+        app\Console\Commands\Addons\RequireTestGenerators::class,
         app\Console\Commands\Themes\RequireThemeTabler::class,
         app\Console\Commands\Themes\RequireThemeCoreuiv2::class,
         app\Console\Commands\Themes\RequireThemeCoreuiv4::class,
@@ -48,6 +49,9 @@ class BackpackServiceProvider extends ServiceProvider
     // Where custom routes can be written, and will be registered by Backpack.
     public $customRoutesFilePath = '/routes/backpack/custom.php';
 
+    // Where the fallback route for unknown admin URLs lives, inside the package.
+    public $fallbackRouteFilePath = '/routes/backpack/fallback.php';
+
     /**
      * Perform post-registration booting of services.
      *
@@ -60,10 +64,53 @@ class BackpackServiceProvider extends ServiceProvider
         $this->registerMiddlewareGroup($this->app->router);
         $this->setupRoutes($this->app->router);
         $this->setupCustomRoutes($this->app->router);
+        $this->setupFallbackRoute();
         $this->publishFiles();
         $this->sendUsageStats();
 
         Basset::addViewPath(realpath(__DIR__.'/resources/views'));
+
+        $this->registerBassetAssets(config('backpack.ui.styles', []));
+        $this->registerBassetAssets(config('backpack.ui.scripts', []));
+        $this->registerBassetAssets(config('backpack.ui.basset_preload.scripts', []));
+        $this->registerBassetAssets(config('backpack.ui.basset_preload.styles', []));
+    }
+
+    /**
+     * Register assets with Basset from a config array.
+     *
+     * Supports three formats:
+     *   'url'                                              → name = source = URL
+     *   ['url1', 'url2']                                   → sequential list
+     *   'name' => ['source' => 'url', 'refresh' => true]   → explicit name + source + attributes
+     *   'url'  => ['refresh' => true]                      → key = source fallback
+     */
+    private function registerBassetAssets(array $assets): void
+    {
+        foreach ($assets as $key => $value) {
+            if (is_string($value)) {
+                Basset::map($value, $value);
+            } elseif (array_is_list($value) && (! $value || is_string(reset($value)))) {
+                foreach ($value as $file) {
+                    Basset::map($file, $file);
+                }
+            } else {
+                $source = $value['source'] ?? $key;
+                $attributes = array_diff_key($value, ['source' => null]);
+                Basset::map($key, $source, $attributes);
+            }
+        }
+
+        // Register preloaded assets for basset:cache.
+        // These are NOT loaded on every page — they are only registered so that
+        // basset:cache can internalize them ahead of time. They are loaded
+        // conditionally via @basset in blade files (e.g. locale scripts).
+        foreach (config('backpack.ui.basset_preload.scripts', []) as $asset) {
+            Basset::map($asset, $asset);
+        }
+        foreach (config('backpack.ui.basset_preload.styles', []) as $asset) {
+            Basset::map($asset, $asset);
+        }
     }
 
     /**
@@ -79,17 +126,27 @@ class BackpackServiceProvider extends ServiceProvider
         $this->loadViewsWithFallbacks('crud');
         $this->loadViewsWithFallbacks('ui', 'backpack.ui');
         $this->loadViewNamespace('widgets', 'backpack.ui::widgets');
+        ViewNamespaces::addFor('widgets', 'crud::widgets');
+
         $this->loadViewComponents();
+        $this->registerDynamicBladeComponents();
 
         $this->registerBackpackErrorViews();
 
-        // Bind the CrudPanel object to Laravel's service container
-        $this->app->scoped('crud', function ($app) {
-            return new CrudPanel();
+        $this->app->bind('crud', function ($app) {
+            return $app->make('CrudManager')->resolveCrudPanel();
+        });
+
+        $this->app->scoped('CrudManager', function ($app) {
+            return new CrudPanelManager();
         });
 
         $this->app->scoped('DatabaseSchema', function ($app) {
             return new DatabaseSchema();
+        });
+
+        $this->app->scoped('BackpackLifecycleHooks', function ($app) {
+            return new app\Library\CrudPanel\Hooks\LifecycleHooks();
         });
 
         $this->app->singleton('BackpackViewNamespaces', function ($app) {
@@ -110,6 +167,14 @@ class BackpackServiceProvider extends ServiceProvider
 
         // register the artisan commands
         $this->commands($this->commands);
+
+        // Inject search-backpack-docs into the laravel-boost MCP server when boost is installed
+        if (class_exists(\Laravel\Boost\BoostServiceProvider::class)) {
+            $this->mergeConfigFrom(
+                __DIR__.'/config/backpack/boost.php',
+                'boost'
+            );
+        }
     }
 
     public function registerMiddlewareGroup(Router $router)
@@ -178,7 +243,7 @@ class BackpackServiceProvider extends ServiceProvider
     /**
      * Define the routes for the application.
      *
-     * @param  \Illuminate\Routing\Router  $router
+     * @param  Router  $router
      * @return void
      */
     public function setupRoutes(Router $router)
@@ -197,7 +262,7 @@ class BackpackServiceProvider extends ServiceProvider
     /**
      * Load custom routes file.
      *
-     * @param  \Illuminate\Routing\Router  $router
+     * @param  Router  $router
      * @return void
      */
     public function setupCustomRoutes(Router $router)
@@ -206,6 +271,21 @@ class BackpackServiceProvider extends ServiceProvider
         if (file_exists(base_path().$this->customRoutesFilePath)) {
             $this->loadRoutesFrom(base_path().$this->customRoutesFilePath);
         }
+    }
+
+    /**
+     * Load the fallback route for unknown URLs under the admin prefix.
+     *
+     * @return void
+     */
+    public function setupFallbackRoute()
+    {
+        // without a prefix the fallback would catch every unknown URL in the app, not just the admin ones
+        if (! config('backpack.base.setup_fallback_route', false) || trim((string) config('backpack.base.route_prefix'), '/') === '') {
+            return;
+        }
+
+        $this->loadRoutesFrom(__DIR__.$this->fallbackRouteFilePath);
     }
 
     public function loadViewNamespace($domain, $namespace)
@@ -316,6 +396,38 @@ class BackpackServiceProvider extends ServiceProvider
     }
 
     /**
+     * Register dynamic Blade components from the Components directory.
+     *
+     * Any Blade component classes that are in that directory will be registered
+     * as dynamic components with the 'bp-{component-name}' prefix.
+     */
+    private function registerDynamicBladeComponents()
+    {
+        $path = __DIR__.'/app/View/Components';
+        $namespace = 'Backpack\\CRUD\\app\\View\\Components';
+
+        if (! is_dir($path)) {
+            return;
+        }
+
+        foreach (File::allFiles($path) as $file) {
+            $relativePath = str_replace(
+                ['/', '.php'],
+                ['\\', ''],
+                Str::after($file->getRealPath(), realpath($path).DIRECTORY_SEPARATOR)
+            );
+
+            $class = $namespace.'\\'.$relativePath;
+
+            // Check if the class exists and is a subclass of Illuminate\View\Component
+            // This ensures that only valid Blade components are registered.
+            if (class_exists($class) && is_subclass_of($class, \Illuminate\View\Component::class)) {
+                Blade::component('bp-'.Str::kebab(class_basename($class)), $class);
+            }
+        }
+    }
+
+    /**
      * Load the Backpack helper methods, for convenience.
      */
     public function loadHelpers()
@@ -330,7 +442,7 @@ class BackpackServiceProvider extends ServiceProvider
      */
     public function provides()
     {
-        return ['crud', 'widgets', 'BackpackViewNamespaces', 'DatabaseSchema', 'UploadersRepository'];
+        return ['widgets', 'BackpackViewNamespaces', 'DatabaseSchema', 'UploadersRepository', 'CrudManager'];
     }
 
     private function registerBackpackErrorViews()

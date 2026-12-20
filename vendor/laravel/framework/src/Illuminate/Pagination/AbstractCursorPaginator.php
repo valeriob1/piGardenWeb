@@ -14,8 +14,15 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Support\Traits\ForwardsCalls;
 use Illuminate\Support\Traits\Tappable;
+use Illuminate\Support\Traits\TransformsToResourceCollection;
 use Stringable;
 use Traversable;
+
+use function call_user_func;
+use function count;
+use function is_array;
+use function is_null;
+use function is_object;
 
 /**
  * @template TKey of array-key
@@ -26,7 +33,7 @@ use Traversable;
  */
 abstract class AbstractCursorPaginator implements Htmlable, Stringable
 {
-    use ForwardsCalls, Tappable;
+    use ForwardsCalls, Tappable, TransformsToResourceCollection;
 
     /**
      * All of the items being paginated.
@@ -94,7 +101,7 @@ abstract class AbstractCursorPaginator implements Htmlable, Stringable
     /**
      * The current cursor resolver callback.
      *
-     * @var \Closure
+     * @var \Closure|null
      */
     protected static $currentCursorResolver;
 
@@ -265,15 +272,15 @@ abstract class AbstractCursorPaginator implements Htmlable, Stringable
     protected function ensureParameterIsPrimitive($parameter)
     {
         return is_object($parameter) && method_exists($parameter, '__toString')
-                        ? (string) $parameter
-                        : $parameter;
+            ? (string) $parameter
+            : $parameter;
     }
 
     /**
      * Get / set the URL fragment to be appended to URLs.
      *
      * @param  string|null  $fragment
-     * @return $this|string|null
+     * @return ($fragment is null ? string|null : $this)
      */
     public function fragment($fragment = null)
     {
@@ -309,7 +316,6 @@ abstract class AbstractCursorPaginator implements Htmlable, Stringable
     /**
      * Add an array of query string values.
      *
-     * @param  array  $keys
      * @return $this
      */
     protected function appendArray(array $keys)
@@ -402,8 +408,12 @@ abstract class AbstractCursorPaginator implements Htmlable, Stringable
     /**
      * Transform each item in the slice of items using a callback.
      *
-     * @param  callable  $callback
+     * @template TThroughValue
+     *
+     * @param  callable(TValue, TKey): TThroughValue  $callback
      * @return $this
+     *
+     * @phpstan-this-out static<TKey, TThroughValue>
      */
     public function through(callable $callback)
     {
@@ -493,6 +503,7 @@ abstract class AbstractCursorPaginator implements Htmlable, Stringable
      * Resolve the current cursor or return the default value.
      *
      * @param  string  $cursorName
+     * @param  \Illuminate\Pagination\Cursor|null  $default
      * @return \Illuminate\Pagination\Cursor|null
      */
     public static function resolveCurrentCursor($cursorName = 'cursor', $default = null)
@@ -507,7 +518,6 @@ abstract class AbstractCursorPaginator implements Htmlable, Stringable
     /**
      * Set the current cursor resolver callback.
      *
-     * @param  \Closure  $resolver
      * @return void
      */
     public static function currentCursorResolver(Closure $resolver)
@@ -557,8 +567,6 @@ abstract class AbstractCursorPaginator implements Htmlable, Stringable
 
     /**
      * Get the number of items for the current page.
-     *
-     * @return int
      */
     public function count(): int
     {
@@ -607,7 +615,6 @@ abstract class AbstractCursorPaginator implements Htmlable, Stringable
      * Determine if the given item exists.
      *
      * @param  TKey  $key
-     * @return bool
      */
     public function offsetExists($key): bool
     {
@@ -630,7 +637,6 @@ abstract class AbstractCursorPaginator implements Htmlable, Stringable
      *
      * @param  TKey|null  $key
      * @param  TValue  $value
-     * @return void
      */
     public function offsetSet($key, $value): void
     {
@@ -641,7 +647,6 @@ abstract class AbstractCursorPaginator implements Htmlable, Stringable
      * Unset the item at the given key.
      *
      * @param  TKey  $key
-     * @return void
      */
     public function offsetUnset($key): void
     {

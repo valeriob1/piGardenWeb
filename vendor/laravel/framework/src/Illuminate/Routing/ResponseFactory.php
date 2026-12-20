@@ -7,14 +7,20 @@ use Illuminate\Contracts\Routing\ResponseFactory as FactoryContract;
 use Illuminate\Contracts\View\Factory as ViewFactory;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
+use Illuminate\Http\StreamedEvent;
 use Illuminate\Routing\Exceptions\StreamedResponseException;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
 use Illuminate\Support\Traits\Macroable;
+use ReflectionFunction;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedJsonResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
+
+use function is_array;
+use function is_null;
+use function is_string;
 
 class ResponseFactory implements FactoryContract
 {
@@ -38,8 +44,6 @@ class ResponseFactory implements FactoryContract
      * Create a new response factory instance.
      *
      * @param  \Illuminate\Contracts\View\Factory  $view
-     * @param  \Illuminate\Routing\Redirector  $redirector
-     * @return void
      */
     public function __construct(ViewFactory $view, Redirector $redirector)
     {
@@ -52,7 +56,6 @@ class ResponseFactory implements FactoryContract
      *
      * @param  mixed  $content
      * @param  int  $status
-     * @param  array  $headers
      * @return \Illuminate\Http\Response
      */
     public function make($content = '', $status = 200, array $headers = [])
@@ -64,7 +67,6 @@ class ResponseFactory implements FactoryContract
      * Create a new "no content" response.
      *
      * @param  int  $status
-     * @param  array  $headers
      * @return \Illuminate\Http\Response
      */
     public function noContent($status = 204, array $headers = [])
@@ -78,7 +80,6 @@ class ResponseFactory implements FactoryContract
      * @param  string|array  $view
      * @param  array  $data
      * @param  int  $status
-     * @param  array  $headers
      * @return \Illuminate\Http\Response
      */
     public function view($view, $data = [], $status = 200, array $headers = [])
@@ -95,7 +96,6 @@ class ResponseFactory implements FactoryContract
      *
      * @param  mixed  $data
      * @param  int  $status
-     * @param  array  $headers
      * @param  int  $options
      * @return \Illuminate\Http\JsonResponse
      */
@@ -110,7 +110,6 @@ class ResponseFactory implements FactoryContract
      * @param  string  $callback
      * @param  mixed  $data
      * @param  int  $status
-     * @param  array  $headers
      * @param  int  $options
      * @return \Illuminate\Http\JsonResponse
      */
@@ -120,39 +119,76 @@ class ResponseFactory implements FactoryContract
     }
 
     /**
+     * Create a new Markdown response instance.
+     *
+     * @param  string  $content
+     * @param  int  $status
+     * @return \Illuminate\Http\Response
+     */
+    public function markdown($content = '', $status = 200, array $headers = [])
+    {
+        return $this->make($content, $status, array_merge($headers, [
+            'Content-Type' => 'text/markdown',
+        ]));
+    }
+
+    /**
      * Create a new event stream response.
      *
-     * @param  \Closure  $callback
-     * @param  array  $headers
-     * @param  string  $endStreamWith
      * @return \Symfony\Component\HttpFoundation\StreamedResponse
      */
-    public function eventStream(Closure $callback, array $headers = [], string $endStreamWith = '</stream>')
+    public function eventStream(Closure $callback, array $headers = [], StreamedEvent|string|null $endStreamWith = '</stream>')
     {
-        return $this->stream(function () use ($callback, $endStreamWith) {
-            foreach ($callback() as $message) {
-                if (connection_aborted()) {
-                    break;
+        return $this->stream(function () use ($callback, $endStreamWith): void {
+            try {
+                foreach ($callback() as $message) {
+                    if (connection_aborted()) {
+                        break;
+                    }
+
+                    $event = 'update';
+
+                    if ($message instanceof StreamedEvent) {
+                        $event = $message->event;
+                        $message = $message->data;
+                    }
+
+                    if (! is_string($message) && ! is_numeric($message)) {
+                        $message = Js::encode($message);
+                    }
+
+                    echo "event: $event\n";
+                    echo 'data: '.preg_replace('/\r\n|\r|\n/', "\ndata: ", (string) $message);
+                    echo "\n\n";
+
+                    if (ob_get_level() > 0) {
+                        ob_flush();
+                    }
+
+                    flush();
                 }
 
-                if (! is_string($message) && ! is_numeric($message)) {
-                    $message = Js::encode($message);
+                if (filled($endStreamWith)) {
+                    $endEvent = 'update';
+
+                    if ($endStreamWith instanceof StreamedEvent) {
+                        $endEvent = $endStreamWith->event;
+                        $endStreamWith = $endStreamWith->data;
+                    }
+
+                    echo "event: $endEvent\n";
+                    echo 'data: '.preg_replace('/\r\n|\r|\n/', "\ndata: ", (string) $endStreamWith);
+                    echo "\n\n";
+
+                    if (ob_get_level() > 0) {
+                        ob_flush();
+                    }
+
+                    flush();
                 }
-
-                echo "event: update\n";
-                echo 'data: '.$message;
-                echo "\n\n";
-
-                ob_flush();
-                flush();
+            } catch (Throwable $e) {
+                report($e);
             }
-
-            echo "event: update\n";
-            echo 'data: '.$endStreamWith;
-            echo "\n\n";
-
-            ob_flush();
-            flush();
         }, 200, array_merge($headers, [
             'Content-Type' => 'text/event-stream',
             'Cache-Control' => 'no-cache',
@@ -163,18 +199,33 @@ class ResponseFactory implements FactoryContract
     /**
      * Create a new streamed response instance.
      *
-     * @param  callable  $callback
+     * @param  callable|null  $callback
      * @param  int  $status
-     * @param  array  $headers
      * @return \Symfony\Component\HttpFoundation\StreamedResponse
      */
     public function stream($callback, $status = 200, array $headers = [])
     {
+        if (! is_null($callback) && (new ReflectionFunction($callback))->isGenerator()) {
+            if (isset($_SERVER['LARAVEL_OCTANE'])) {
+                return (new StreamedResponse(
+                    null, $status, array_merge($headers, ['X-Accel-Buffering' => 'no'])
+                ))->setCallback($callback);
+            }
+
+            return new StreamedResponse(function () use ($callback): void {
+                foreach ($callback() as $chunk) {
+                    echo $chunk;
+                    when(ob_get_level() > 0, fn () => ob_flush());
+                    flush();
+                }
+            }, $status, array_merge($headers, ['X-Accel-Buffering' => 'no']));
+        }
+
         return new StreamedResponse($callback, $status, $headers);
     }
 
     /**
-     * Create a new streamed response instance.
+     * Create a new streamed JSON response instance.
      *
      * @param  array  $data
      * @param  int  $status
@@ -192,7 +243,6 @@ class ResponseFactory implements FactoryContract
      *
      * @param  callable  $callback
      * @param  string|null  $name
-     * @param  array  $headers
      * @param  string|null  $disposition
      * @return \Symfony\Component\HttpFoundation\StreamedResponse
      *
@@ -200,7 +250,7 @@ class ResponseFactory implements FactoryContract
      */
     public function streamDownload($callback, $name = null, array $headers = [], $disposition = 'attachment')
     {
-        $withWrappedException = function () use ($callback) {
+        $withWrappedException = function () use ($callback): void {
             try {
                 $callback();
             } catch (Throwable $e) {
@@ -226,7 +276,6 @@ class ResponseFactory implements FactoryContract
      *
      * @param  \SplFileInfo|string  $file
      * @param  string|null  $name
-     * @param  array  $headers
      * @param  string|null  $disposition
      * @return \Symfony\Component\HttpFoundation\BinaryFileResponse
      */
@@ -249,14 +298,15 @@ class ResponseFactory implements FactoryContract
      */
     protected function fallbackName($name)
     {
-        return str_replace('%', '', Str::ascii($name));
+        $fallback = str_replace('%', '', Str::ascii($name));
+
+        return $fallback !== '' ? $fallback : str_repeat('_', mb_strlen($name));
     }
 
     /**
      * Return the raw contents of a binary file.
      *
      * @param  \SplFileInfo|string  $file
-     * @param  array  $headers
      * @return \Symfony\Component\HttpFoundation\BinaryFileResponse
      */
     public function file($file, array $headers = [])
@@ -267,7 +317,7 @@ class ResponseFactory implements FactoryContract
     /**
      * Create a new redirect response to the given path.
      *
-     * @param  string  $path
+     * @param  \Illuminate\Support\Uri|string  $path
      * @param  int  $status
      * @param  array  $headers
      * @param  bool|null  $secure
@@ -309,7 +359,7 @@ class ResponseFactory implements FactoryContract
     /**
      * Create a new redirect response, while putting the current URL in the session.
      *
-     * @param  string  $path
+     * @param  \Illuminate\Support\Uri|string  $path
      * @param  int  $status
      * @param  array  $headers
      * @param  bool|null  $secure

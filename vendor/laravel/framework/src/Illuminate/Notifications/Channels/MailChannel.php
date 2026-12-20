@@ -8,12 +8,17 @@ use Illuminate\Contracts\Mail\Factory as MailFactory;
 use Illuminate\Contracts\Mail\Mailable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Markdown;
+use Illuminate\Mail\TextMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Symfony\Component\Mailer\Header\MetadataHeader;
 use Symfony\Component\Mailer\Header\TagHeader;
+
+use function in_array;
+use function is_null;
+use function is_string;
 
 class MailChannel
 {
@@ -35,8 +40,6 @@ class MailChannel
      * Create a new mail channel instance.
      *
      * @param  \Illuminate\Contracts\Mail\Factory  $mailer
-     * @param  \Illuminate\Mail\Markdown  $markdown
-     * @return void
      */
     public function __construct(MailFactory $mailer, Markdown $markdown)
     {
@@ -48,7 +51,6 @@ class MailChannel
      * Send the given notification.
      *
      * @param  mixed  $notifiable
-     * @param  \Illuminate\Notifications\Notification  $notification
      * @return \Illuminate\Mail\SentMessage|null
      */
     public function send($notifiable, Notification $notification)
@@ -81,7 +83,7 @@ class MailChannel
      */
     protected function messageBuilder($notifiable, $notification, $message)
     {
-        return function ($mailMessage) use ($notifiable, $notification, $message) {
+        return function ($mailMessage) use ($notifiable, $notification, $message): void {
             $this->buildMessage($mailMessage, $notifiable, $notification, $message);
         };
     }
@@ -125,9 +127,17 @@ class MailChannel
      */
     protected function buildMarkdownText($message)
     {
-        return fn ($data) => $this->markdownRenderer($message)->renderText(
-            $message->markdown, array_merge($data, $message->data()),
-        );
+        return function ($data) use ($message) {
+            if (isset($data['message'])) {
+                $data = array_merge($data, [
+                    'message' => new TextMessage($data['message']),
+                ]);
+            }
+
+            return $this->markdownRenderer($message)->renderText(
+                $message->markdown, array_merge($data, $message->data()),
+            );
+        };
     }
 
     /**
@@ -155,7 +165,7 @@ class MailChannel
     {
         return [
             '__laravel_notification_id' => $notification->id,
-            '__laravel_notification' => get_class($notification),
+            '__laravel_notification' => $notification::class,
             '__laravel_notification_queued' => in_array(
                 ShouldQueue::class,
                 class_implements($notification)
@@ -263,11 +273,13 @@ class MailChannel
             $recipients = [$recipients];
         }
 
-        return (new Collection($recipients))->mapWithKeys(function ($recipient, $email) {
-            return is_numeric($email)
+        return (new Collection($recipients))
+            ->mapWithKeys(function ($recipient, $email) {
+                return is_numeric($email)
                     ? [$email => (is_string($recipient) ? $recipient : $recipient->email)]
                     : [$email => $recipient];
-        })->all();
+            })
+            ->all();
     }
 
     /**

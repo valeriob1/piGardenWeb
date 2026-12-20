@@ -11,16 +11,18 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Laravel\SerializableClosure\SerializableClosure;
 use ReflectionFunction;
 
+use function is_null;
+
 class CallQueuedClosure implements ShouldQueue
 {
     use Batchable, Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     /**
-     * The serializable Closure instance.
+     * The name assigned to the job.
      *
-     * @var \Laravel\SerializableClosure\SerializableClosure
+     * @var string|null
      */
-    public $closure;
+    public $name = null;
 
     /**
      * The callbacks that should be executed on failure.
@@ -39,18 +41,15 @@ class CallQueuedClosure implements ShouldQueue
     /**
      * Create a new job instance.
      *
-     * @param  \Laravel\SerializableClosure\SerializableClosure  $closure
-     * @return void
+     * @param  \Laravel\SerializableClosure\SerializableClosure  $closure  The serializable Closure instance.
      */
-    public function __construct($closure)
+    public function __construct(public $closure)
     {
-        $this->closure = $closure;
     }
 
     /**
      * Create a new job instance.
      *
-     * @param  \Closure  $job
      * @return self
      */
     public static function create(Closure $job)
@@ -61,7 +60,6 @@ class CallQueuedClosure implements ShouldQueue
     /**
      * Execute the job.
      *
-     * @param  \Illuminate\Contracts\Container\Container  $container
      * @return void
      */
     public function handle(Container $container)
@@ -78,8 +76,8 @@ class CallQueuedClosure implements ShouldQueue
     public function onFailure($callback)
     {
         $this->failureCallbacks[] = $callback instanceof Closure
-                        ? new SerializableClosure($callback)
-                        : $callback;
+            ? new SerializableClosure($callback)
+            : $callback;
 
         return $this;
     }
@@ -104,8 +102,27 @@ class CallQueuedClosure implements ShouldQueue
      */
     public function displayName()
     {
-        $reflection = new ReflectionFunction($this->closure->getClosure());
+        $closure = $this->closure instanceof SerializableClosure
+                    ? $this->closure->getClosure()
+                    : $this->closure;
 
-        return 'Closure ('.basename($reflection->getFileName()).':'.$reflection->getStartLine().')';
+        $reflection = new ReflectionFunction($closure);
+
+        $prefix = is_null($this->name) ? '' : "{$this->name} - ";
+
+        return $prefix.'Closure ('.basename($reflection->getFileName()).':'.$reflection->getStartLine().')';
+    }
+
+    /**
+     * Assign a name to the job.
+     *
+     * @param  string  $name
+     * @return $this
+     */
+    public function name($name)
+    {
+        $this->name = $name;
+
+        return $this;
     }
 }

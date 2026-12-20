@@ -2,6 +2,7 @@
 
 namespace Backpack\CRUD\app\Http\Controllers\Operations\Concerns;
 
+use Backpack\CRUD\app\Library\CrudPanel\Hooks\Facades\LifecycleHook;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
@@ -38,8 +39,7 @@ trait HasForm
         // Access
         $this->crud->allowAccess($operationName);
 
-        // Config
-        $this->crud->operation($operationName, function () use ($operationName) {
+        LifecycleHook::hookInto($operationName.':before_setup', function () use ($operationName) {
             // if the backpack.operations.{operationName} config exists, use that one
             // otherwise, use the generic backpack.operations.form config
             if (config()->has('backpack.operations.'.$operationName)) {
@@ -61,8 +61,7 @@ trait HasForm
             ]);
         });
 
-        // Default Button
-        $this->crud->operation(['list', 'show'], function () use ($operationName, $buttonStack, $buttonMeta) {
+        LifecycleHook::hookInto(['list:before_setup', 'show:before_setup'], function () use ($operationName, $buttonStack, $buttonMeta) {
             $this->crud->button($operationName)->view('crud::buttons.quick')->stack($buttonStack)->meta($buttonMeta);
         });
     }
@@ -77,6 +76,8 @@ trait HasForm
             $this->data['id'] = $this->crud->getCurrentEntryId() ?: $id;
             $this->data['entry'] = $this->crud->getEntryWithLocale($this->data['id']);
         }
+
+        $this->crud->hasAccessOrFail($this->crud->getCurrentOperation() ?? '', $this->data['entry'] ?? null);
 
         $this->crud->setOperationSetting('fields', $this->crud->fields());
 
@@ -101,13 +102,15 @@ trait HasForm
      *
      * @return array|\Illuminate\Http\RedirectResponse
      */
-    public function formAction(?int $id = null, callable $formLogic)
+    public function formAction(?int $id = null, ?callable $formLogic)
     {
         if ($id) {
             // Get entry ID from Request (makes sure its the last ID for nested resources)
             $id = $this->crud->getCurrentEntryId() ?: $id;
             $entry = $this->crud->getEntryWithLocale($id);
         }
+
+        $this->crud->hasAccessOrFail($this->crud->getCurrentOperation() ?? '', $entry ?? null);
 
         // execute the FormRequest authorization and validation, if one is required
         $request = $this->crud->validateRequest();
@@ -117,7 +120,9 @@ trait HasForm
         $this->crud->registerFieldEvents();
 
         // perform the actual logic, that developers give in a callback
-        ($formLogic)($request ?? null, $entry ?? null);
+        if (is_callable($formLogic) && $formLogic instanceof \Closure) {
+            $formLogic($request, $entry ?? null);
+        }
 
         // save the redirect choice for next time
         $this->crud->setSaveAction();

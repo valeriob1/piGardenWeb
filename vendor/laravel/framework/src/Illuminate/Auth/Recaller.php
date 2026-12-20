@@ -2,6 +2,9 @@
 
 namespace Illuminate\Auth;
 
+use function count;
+use function is_string;
+
 class Recaller
 {
     /**
@@ -15,7 +18,6 @@ class Recaller
      * Create a new recaller instance.
      *
      * @param  string  $recaller
-     * @return void
      */
     public function __construct($recaller)
     {

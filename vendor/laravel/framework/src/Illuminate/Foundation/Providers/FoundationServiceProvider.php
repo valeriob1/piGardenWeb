@@ -8,6 +8,7 @@ use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Foundation\ExceptionRenderer;
 use Illuminate\Contracts\Foundation\MaintenanceMode as MaintenanceModeContract;
 use Illuminate\Contracts\View\Factory;
 use Illuminate\Database\ConnectionInterface;
@@ -35,12 +36,14 @@ use Symfony\Component\ErrorHandler\ErrorRenderer\HtmlErrorRenderer;
 use Symfony\Component\VarDumper\Caster\StubCaster;
 use Symfony\Component\VarDumper\Cloner\AbstractCloner;
 
+use function in_array;
+
 class FoundationServiceProvider extends AggregateServiceProvider
 {
     /**
      * The provider class names.
      *
-     * @var string[]
+     * @var array<int, class-string<\Illuminate\Support\ServiceProvider>>
      */
     protected $providers = [
         FormRequestServiceProvider::class,
@@ -70,7 +73,7 @@ class FoundationServiceProvider extends AggregateServiceProvider
             ], 'laravel-errors');
         }
 
-        if ($this->app->hasDebugModeEnabled()) {
+        if ($this->app->hasDebugModeEnabled() && ! $this->app->has(ExceptionRenderer::class)) {
             $this->app->make(Listener::class)->registerListeners(
                 $this->app->make(Dispatcher::class)
             );
@@ -141,11 +144,13 @@ class FoundationServiceProvider extends AggregateServiceProvider
      * Register the "validate" macro on the request.
      *
      * @return void
+     *
+     * @throws \Illuminate\Validation\ValidationException
      */
     public function registerRequestValidation()
     {
         Request::macro('validate', function (array $rules, ...$params) {
-            return tap(validator($this->all(), $rules, ...$params), function ($validator) {
+            return tap(validator($this->all(), $rules, ...$params), function ($validator): void {
                 if ($this->isPrecognitive()) {
                     $validator->after(Precognition::afterValidationHook($this))
                         ->setRules(
@@ -209,14 +214,16 @@ class FoundationServiceProvider extends AggregateServiceProvider
     {
         $this->app->scoped(DeferredCallbackCollection::class);
 
-        $this->app['events']->listen(function (CommandFinished $event) {
-            app(DeferredCallbackCollection::class)->invokeWhen(fn ($callback) => app()->runningInConsole() && ($event->exitCode === 0 || $callback->always)
-            );
+        $this->app['events']->listen(function (CommandFinished $event): void {
+            app(DeferredCallbackCollection::class)->invokeWhen(fn ($callback): bool => app()->runningInConsole() && ($event->exitCode === 0 || $callback->always));
         });
 
-        $this->app['events']->listen(function (JobAttempted $event) {
-            app(DeferredCallbackCollection::class)->invokeWhen(fn ($callback) => $event->connectionName !== 'sync' && ($event->successful() || $callback->always)
-            );
+        $this->app['events']->listen(function (JobAttempted $event): void {
+            if (in_array($event->connectionName, ['sync', 'deferred'])) {
+                return;
+            }
+
+            app(DeferredCallbackCollection::class)->invokeWhen(fn ($callback): bool => ($event->successful() || $callback->always));
         });
     }
 
@@ -236,7 +243,7 @@ class FoundationServiceProvider extends AggregateServiceProvider
             new LoggedExceptionCollection
         );
 
-        $this->app->make('events')->listen(MessageLogged::class, function ($event) {
+        $this->app->make('events')->listen(MessageLogged::class, function ($event): void {
             if (isset($event->context['exception'])) {
                 $this->app->make(LoggedExceptionCollection::class)
                     ->push($event->context['exception']);
@@ -259,7 +266,7 @@ class FoundationServiceProvider extends AggregateServiceProvider
 
         $this->loadViewsFrom(__DIR__.'/../resources/exceptions/renderer', 'laravel-exceptions-renderer');
 
-        $this->app->singleton(Renderer::class, function (Application $app) {
+        $this->app->singleton(Renderer::class, function (Application $app): Renderer {
             $errorRenderer = new HtmlErrorRenderer(
                 $app['config']->get('app.debug'),
             );

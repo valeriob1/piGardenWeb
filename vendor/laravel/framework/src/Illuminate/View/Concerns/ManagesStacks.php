@@ -58,7 +58,7 @@ trait ManagesStacks
             throw new InvalidArgumentException('Cannot end a push stack without first starting one.');
         }
 
-        return tap(array_pop($this->pushStack), function ($last) {
+        return tap(array_pop($this->pushStack), function ($last): void {
             $this->extendPush($last, ob_get_clean());
         });
     }
@@ -72,9 +72,7 @@ trait ManagesStacks
      */
     protected function extendPush($section, $content)
     {
-        if (! isset($this->pushes[$section])) {
-            $this->pushes[$section] = [];
-        }
+        $this->pushes[$section] ??= [];
 
         if (! isset($this->pushes[$section][$this->renderCount])) {
             $this->pushes[$section][$this->renderCount] = $content;
@@ -114,7 +112,7 @@ trait ManagesStacks
             throw new InvalidArgumentException('Cannot end a prepend operation without first starting one.');
         }
 
-        return tap(array_pop($this->pushStack), function ($last) {
+        return tap(array_pop($this->pushStack), function ($last): void {
             $this->extendPrepend($last, ob_get_clean());
         });
     }
@@ -128,9 +126,7 @@ trait ManagesStacks
      */
     protected function extendPrepend($section, $content)
     {
-        if (! isset($this->prepends[$section])) {
-            $this->prepends[$section] = [];
-        }
+        $this->prepends[$section] ??= [];
 
         if (! isset($this->prepends[$section][$this->renderCount])) {
             $this->prepends[$section][$this->renderCount] = $content;
@@ -148,21 +144,29 @@ trait ManagesStacks
      */
     public function yieldPushContent($section, $default = '')
     {
-        if (! isset($this->pushes[$section]) && ! isset($this->prepends[$section])) {
+        if ($this->isStackEmpty($section)) {
             return $default;
         }
 
         $output = '';
 
         if (isset($this->prepends[$section])) {
-            $output .= implode(array_reverse($this->prepends[$section]));
+            $output .= implode('', array_reverse($this->prepends[$section]));
         }
 
         if (isset($this->pushes[$section])) {
-            $output .= implode($this->pushes[$section]);
+            $output .= implode('', $this->pushes[$section]);
         }
 
         return $output;
+    }
+
+    /**
+     * Determine if the stack has any content in it.
+     */
+    public function isStackEmpty(string $section): bool
+    {
+        return ! isset($this->pushes[$section]) && ! isset($this->prepends[$section]);
     }
 
     /**

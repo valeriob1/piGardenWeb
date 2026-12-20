@@ -109,7 +109,7 @@ trait Create
      *
      * @param  Model  $item  The current CRUD model.
      * @param  array  $formattedRelations  The form data.
-     * @return bool|null
+     * @return ?bool
      */
     private function createRelationsForItem($item, $formattedRelations)
     {
@@ -168,7 +168,7 @@ trait Create
 
                             if (! empty($toDelete)) {
                                 foreach ($toDelete as $id) {
-                                    $relation->newPivotQuery()->where($keyName, $id)->delete();
+                                    $relation->newPivot()->where($keyName, $id)->delete();
                                 }
                             }
                             foreach ($values as $value) {
@@ -301,7 +301,7 @@ trait Create
      *                                  'attribute' => 'passport',
      *                                  'values' => **THE TRICKY BIT**,
      *                                  ]
-     * @return Model|null
+     * @return ?Model
      */
     private function createUpdateOrDeleteOneToOneRelation($relation, $relationMethod, $relationDetails)
     {
@@ -678,15 +678,13 @@ trait Create
      */
     private function getRelationOptionsConstraintFromFetchSource($source)
     {
-        if (! is_string($source)) {
+        $controller = $this->controller ?? null;
+
+        if (! is_string($source) || ! $controller || ! method_exists($controller, 'getRelationFetchQuery')) {
             return null;
         }
 
-        $controller = $this->getControllerInstanceForFetchSource();
-
-        if (! $controller || ! method_exists($controller, 'getRelationFetchQuery')) {
-            return null;
-        }
+        $controller = is_string($controller) ? app($controller) : $controller;
 
         $fetchMethod = Str::startsWith($source, 'fetch')
             ? $source
@@ -695,22 +693,6 @@ trait Create
         $closure = $controller->getRelationFetchQuery($fetchMethod);
 
         return is_callable($closure) ? $closure : null;
-    }
-
-    /**
-     * Get the controller handling the current request, if it exposes a fetch query.
-     *
-     * The save process runs inside the CrudController action, so the route's controller
-     * is the instance whose `fetchXxx()` methods (added by the PRO FetchOperation) define
-     * the allowed options. Returns null when there is no route/controller in context.
-     *
-     * @return object|null
-     */
-    private function getControllerInstanceForFetchSource()
-    {
-        $route = $this->getRequest()?->route();
-
-        return $route && method_exists($route, 'getController') ? $route->getController() : null;
     }
 
     /**

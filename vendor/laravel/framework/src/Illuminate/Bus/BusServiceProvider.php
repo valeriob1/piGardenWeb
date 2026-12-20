@@ -3,6 +3,7 @@
 namespace Illuminate\Bus;
 
 use Aws\DynamoDb\DynamoDbClient;
+use Illuminate\Container\Container;
 use Illuminate\Contracts\Bus\Dispatcher as DispatcherContract;
 use Illuminate\Contracts\Bus\QueueingDispatcher as QueueingDispatcherContract;
 use Illuminate\Contracts\Queue\Factory as QueueFactoryContract;
@@ -19,9 +20,9 @@ class BusServiceProvider extends ServiceProvider implements DeferrableProvider
      */
     public function register()
     {
-        $this->app->singleton(Dispatcher::class, function ($app) {
-            return new Dispatcher($app, function ($connection = null) use ($app) {
-                return $app[QueueFactoryContract::class]->connection($connection);
+        $this->app->singleton(Dispatcher::class, function ($app): Dispatcher {
+            return new Dispatcher($app, function ($connection = null) {
+                return Container::getInstance()->make(QueueFactoryContract::class)->connection($connection);
             });
         });
 
@@ -32,7 +33,7 @@ class BusServiceProvider extends ServiceProvider implements DeferrableProvider
         );
 
         $this->app->alias(
-            Dispatcher::class, QueueingDispatcherContract::class
+            DispatcherContract::class, QueueingDispatcherContract::class
         );
     }
 
@@ -51,7 +52,7 @@ class BusServiceProvider extends ServiceProvider implements DeferrableProvider
                 : $app->make(DatabaseBatchRepository::class);
         });
 
-        $this->app->singleton(DatabaseBatchRepository::class, function ($app) {
+        $this->app->singleton(DatabaseBatchRepository::class, function ($app): DatabaseBatchRepository {
             return new DatabaseBatchRepository(
                 $app->make(BatchFactory::class),
                 $app->make('db')->connection($app->config->get('queue.batching.database')),
@@ -59,7 +60,7 @@ class BusServiceProvider extends ServiceProvider implements DeferrableProvider
             );
         });
 
-        $this->app->singleton(DynamoBatchRepository::class, function ($app) {
+        $this->app->singleton(DynamoBatchRepository::class, function ($app): DynamoBatchRepository {
             $config = $app->config->get('queue.batching');
 
             $dynamoConfig = [

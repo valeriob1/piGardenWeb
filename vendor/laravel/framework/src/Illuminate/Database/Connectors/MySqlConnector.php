@@ -4,12 +4,13 @@ namespace Illuminate\Database\Connectors;
 
 use PDO;
 
+use function sprintf;
+
 class MySqlConnector extends Connector implements ConnectorInterface
 {
     /**
      * Establish a database connection.
      *
-     * @param  array  $config
      * @return \PDO
      */
     public function connect(array $config)
@@ -39,20 +40,18 @@ class MySqlConnector extends Connector implements ConnectorInterface
      *
      * Chooses socket or host/port based on the 'unix_socket' config value.
      *
-     * @param  array  $config
      * @return string
      */
     protected function getDsn(array $config)
     {
         return $this->hasSocket($config)
-                            ? $this->getSocketDsn($config)
-                            : $this->getHostDsn($config);
+            ? $this->getSocketDsn($config)
+            : $this->getHostDsn($config);
     }
 
     /**
      * Determine if the given configuration array has a UNIX socket value.
      *
-     * @param  array  $config
      * @return bool
      */
     protected function hasSocket(array $config)
@@ -63,7 +62,6 @@ class MySqlConnector extends Connector implements ConnectorInterface
     /**
      * Get the DSN string for a socket configuration.
      *
-     * @param  array  $config
      * @return string
      */
     protected function getSocketDsn(array $config)
@@ -74,21 +72,18 @@ class MySqlConnector extends Connector implements ConnectorInterface
     /**
      * Get the DSN string for a host / port configuration.
      *
-     * @param  array  $config
      * @return string
      */
     protected function getHostDsn(array $config)
     {
         return isset($config['port'])
-                    ? "mysql:host={$config['host']};port={$config['port']};dbname={$config['database']}"
-                    : "mysql:host={$config['host']};dbname={$config['database']}";
+            ? "mysql:host={$config['host']};port={$config['port']};dbname={$config['database']}"
+            : "mysql:host={$config['host']};dbname={$config['database']}";
     }
 
     /**
      * Configure the given PDO connection.
      *
-     * @param  \PDO  $connection
-     * @param  array  $config
      * @return void
      */
     protected function configureConnection(PDO $connection, array $config)
@@ -125,8 +120,6 @@ class MySqlConnector extends Connector implements ConnectorInterface
     /**
      * Get the sql_mode value.
      *
-     * @param  \PDO  $connection
-     * @param  array  $config
      * @return string|null
      */
     protected function getSqlMode(PDO $connection, array $config)
@@ -145,7 +138,7 @@ class MySqlConnector extends Connector implements ConnectorInterface
 
         $version = $config['version'] ?? $connection->getAttribute(PDO::ATTR_SERVER_VERSION);
 
-        if (version_compare($version, '8.0.11') >= 0) {
+        if (version_compare($version, '8.0.11', '>=')) {
             return 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION';
         }
 

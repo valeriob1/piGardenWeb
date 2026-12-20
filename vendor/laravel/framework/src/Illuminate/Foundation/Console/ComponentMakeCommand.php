@@ -10,6 +10,10 @@ use Illuminate\Support\Str;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputOption;
 
+use function dirname;
+use function is_string;
+use function sprintf;
+
 #[AsCommand(name: 'make:component')]
 class ComponentMakeCommand extends GeneratorCommand
 {
@@ -48,7 +52,7 @@ class ComponentMakeCommand extends GeneratorCommand
         }
 
         if (parent::handle() === false && ! $this->option('force')) {
-            return false;
+            return;
         }
 
         if (! $this->option('inline')) {
@@ -63,8 +67,14 @@ class ComponentMakeCommand extends GeneratorCommand
      */
     protected function writeView()
     {
+        $separator = '/';
+
+        if (windows_os()) {
+            $separator = '\\';
+        }
+
         $path = $this->viewPath(
-            str_replace('.', '/', $this->getView()).'.blade.php'
+            str_replace('.', $separator, $this->getView()).'.blade.php'
         );
 
         if (! $this->files->isDirectory(dirname($path))) {
@@ -98,7 +108,7 @@ class ComponentMakeCommand extends GeneratorCommand
         if ($this->option('inline')) {
             return str_replace(
                 ['DummyView', '{{ view }}'],
-                "<<<'blade'\n<div>\n    <!-- ".Inspiring::quotes()->random()." -->\n</div>\nblade",
+                "<<<'blade'\n            <div>\n                {{-- ".Inspiring::quotes()->random()." --}}\n            </div>\n        blade",
                 parent::buildClass($name)
             );
         }
@@ -142,7 +152,9 @@ class ComponentMakeCommand extends GeneratorCommand
      */
     protected function getStub()
     {
-        return $this->resolveStubPath('/stubs/view-component.stub');
+        return $this->option('inline')
+            ? $this->resolveStubPath('/stubs/view-component.inline.stub')
+            : $this->resolveStubPath('/stubs/view-component.stub');
     }
 
     /**
@@ -154,8 +166,8 @@ class ComponentMakeCommand extends GeneratorCommand
     protected function resolveStubPath($stub)
     {
         return file_exists($customPath = $this->laravel->basePath(trim($stub, '/')))
-                        ? $customPath
-                        : __DIR__.$stub;
+            ? $customPath
+            : __DIR__.$stub;
     }
 
     /**

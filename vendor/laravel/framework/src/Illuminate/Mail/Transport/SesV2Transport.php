@@ -12,6 +12,10 @@ use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\AbstractTransport;
 use Symfony\Component\Mime\Message;
 
+use function in_array;
+use function is_int;
+use function sprintf;
+
 class SesV2Transport extends AbstractTransport implements Stringable
 {
     /**
@@ -31,9 +35,7 @@ class SesV2Transport extends AbstractTransport implements Stringable
     /**
      * Create a new SES V2 transport instance.
      *
-     * @param  \Aws\SesV2\SesV2Client  $ses
      * @param  array  $options
-     * @return void
      */
     public function __construct(SesV2Client $ses, $options = [])
     {
@@ -45,6 +47,8 @@ class SesV2Transport extends AbstractTransport implements Stringable
 
     /**
      * {@inheritDoc}
+     *
+     * @throws \Symfony\Component\Mailer\Exception\TransportException
      */
     protected function doSend(SentMessage $message): void
     {
@@ -53,6 +57,10 @@ class SesV2Transport extends AbstractTransport implements Stringable
         if ($message->getOriginalMessage() instanceof Message) {
             if ($listManagementOptions = $this->listManagementOptions($message)) {
                 $options['ListManagementOptions'] = $listManagementOptions;
+            }
+
+            if ($tenantName = $this->tenantName($message)) {
+                $options['TenantName'] = $tenantName;
             }
 
             foreach ($message->getOriginalMessage()->getHeaders()->all() as $header) {
@@ -99,9 +107,8 @@ class SesV2Transport extends AbstractTransport implements Stringable
     }
 
     /**
-     * Extract the SES list managenent options, if applicable.
+     * Extract the SES list management options, if applicable.
      *
-     * @param  \Illuminate\Mail\SentMessage  $message
      * @return array|null
      */
     protected function listManagementOptions(SentMessage $message)
@@ -111,6 +118,20 @@ class SesV2Transport extends AbstractTransport implements Stringable
                 return array_filter($listManagementOptions, fn ($e) => in_array($e, ['ContactListName', 'TopicName']), ARRAY_FILTER_USE_KEY);
             }
         }
+    }
+
+    /**
+     * Extract the SES tenant name, if applicable.
+     *
+     * @return string|null
+     */
+    protected function tenantName(SentMessage $message)
+    {
+        if ($header = $message->getOriginalMessage()->getHeaders()->get('X-SES-TENANT-NAME')) {
+            return $header->getBodyAsString() ?: null;
+        }
+
+        return null;
     }
 
     /**
@@ -136,7 +157,6 @@ class SesV2Transport extends AbstractTransport implements Stringable
     /**
      * Set the transmission options being used by the transport.
      *
-     * @param  array  $options
      * @return array
      */
     public function setOptions(array $options)
@@ -146,8 +166,6 @@ class SesV2Transport extends AbstractTransport implements Stringable
 
     /**
      * Get the string representation of the transport.
-     *
-     * @return string
      */
     public function __toString(): string
     {

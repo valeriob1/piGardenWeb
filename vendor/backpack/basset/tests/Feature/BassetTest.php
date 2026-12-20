@@ -14,7 +14,7 @@ it('fails on invalid path', function () {
 });
 
 it('cleans the pathname of an asset', function ($asset, $path) {
-    $generatedPath = bassetInstance()->getPath($asset);
+    $generatedPath = bassetInstance()->assetPathsManager->getPathOnDisk($asset);
 
     expect((string) $generatedPath)->toBe("basset/$path");
 })->with('paths');
@@ -29,7 +29,7 @@ it('downloads a cdn basset', function ($asset) {
 
 it('stores a downloaded basset', function ($asset) {
     $result = bassetInstance($asset, false);
-    $path = bassetInstance()->getPath($asset);
+    $path = bassetInstance()->assetPathsManager->getPathOnDisk($asset);
 
     disk()->assertExists($path);
 
@@ -38,34 +38,10 @@ it('stores a downloaded basset', function ($asset) {
 
 it('cleans the content of a downloaded basset', function ($asset) {
     bassetInstance($asset, false);
-    $path = bassetInstance()->getPath($asset);
+    $path = bassetInstance()->assetPathsManager->getPathOnDisk($asset);
 
     expect(disk()->get($path))->toBe(getStub("$asset.output"));
 })->with('cdn');
-
-it('does not change the content of a downloaded basset that has an integrity hash', function ($asset) {
-    $integrity = 'sha384-'.base64_encode(hash('sha384', getStub($asset), true));
-
-    bassetInstance($asset, false, ['integrity' => $integrity, 'crossorigin' => 'anonymous']);
-    $path = bassetInstance()->getPath($asset);
-
-    expect(disk()->get($path))->toBe(getStub($asset));
-})->with('cdn');
-
-it('does not change the content of a local basset that has an integrity hash', function ($asset) {
-    // create the stub resource in disk
-    disk()->put($asset, getStub($asset));
-    $path = disk()->path($asset);
-    $integrity = 'sha384-'.base64_encode(hash('sha384', getStub($asset), true));
-
-    // internalize the file
-    $result = bassetInstance($path, false, ['integrity' => $integrity]);
-    $path = bassetInstance()->getPath($path);
-
-    expect(disk()->get($path))->toBe(getStub($asset));
-
-    expect($result)->toBe(StatusEnum::INTERNALIZED);
-})->with('local');
 
 it('copies a local basset', function ($asset) {
     // prepare test
@@ -86,7 +62,7 @@ it('stores a local basset', function ($asset) {
 
     // internalize the file
     $result = bassetInstance($path, false);
-    $path = bassetInstance()->getPath($path);
+    $path = bassetInstance()->assetPathsManager->getPathOnDisk($path);
 
     disk()->assertExists($path);
 
@@ -100,7 +76,7 @@ it('cleans the content of a local basset', function ($asset) {
 
     // internalize the file
     $result = bassetInstance($path, false);
-    $path = bassetInstance()->getPath($path);
+    $path = bassetInstance()->assetPathsManager->getPathOnDisk($path);
 
     expect(disk()->get($path))->toBe(getStub("$asset.output"));
 
@@ -130,7 +106,7 @@ it('does not output when not required', function ($asset) {
 
 it('retrieves from cache when available', function ($asset) {
     // store the stub in disk
-    $generatedPath = bassetInstance()->getPath($asset);
+    $generatedPath = bassetInstance()->assetPathsManager->getPathOnDisk($asset);
     disk()->put($generatedPath, getStub($asset));
 
     // should not download
@@ -144,7 +120,21 @@ it('retrieves from cache when available', function ($asset) {
 
 it('works with the basset helper method', function ($asset) {
     $result = basset($asset);
-    $path = bassetInstance()->getPath($asset);
+    $path = bassetInstance()->assetPathsManager->getPathOnDisk($asset);
 
     expect($result)->toBe(disk()->url($path));
 })->with('cdn');
+
+it('serves a public_path file from the public directory, not basset disk', function () {
+    $file = public_path('bootstrap/js/bootstrap.min.js');
+
+    $result = bassetInstance($file);
+
+    // Public files are not internalized — they're served directly from public/
+    expect($result)->toBe(StatusEnum::PUBLIC_FILE);
+
+    // Output should point to the public URL, NOT the basset storage path
+    $this->expectOutputRegex(
+        '#<script\s[^>]*src\s*=\s*["\']/?bootstrap/js/bootstrap\.min\.js\?[^"\']*["\']#i'
+    );
+});

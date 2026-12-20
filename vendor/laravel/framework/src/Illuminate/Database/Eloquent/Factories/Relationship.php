@@ -17,29 +17,20 @@ class Relationship
     protected $factory;
 
     /**
-     * The relationship name.
-     *
-     * @var string
-     */
-    protected $relationship;
-
-    /**
      * Create a new child relationship instance.
      *
-     * @param  \Illuminate\Database\Eloquent\Factories\Factory  $factory
-     * @param  string  $relationship
-     * @return void
+     * @param  string  $relationship  The relationship name.
      */
-    public function __construct(Factory $factory, $relationship)
-    {
+    public function __construct(
+        Factory $factory,
+        protected $relationship,
+    ) {
         $this->factory = $factory;
-        $this->relationship = $relationship;
     }
 
     /**
      * Create the child relationship for the given parent model.
      *
-     * @param  \Illuminate\Database\Eloquent\Model  $parent
      * @return void
      */
     public function createFor(Model $parent)
@@ -50,13 +41,15 @@ class Relationship
             $this->factory->state([
                 $relationship->getMorphType() => $relationship->getMorphClass(),
                 $relationship->getForeignKeyName() => $relationship->getParentKey(),
-            ])->create([], $parent);
+            ])->prependState($relationship->getQuery()->pendingAttributes)->create([], $parent);
         } elseif ($relationship instanceof HasOneOrMany) {
             $this->factory->state([
                 $relationship->getForeignKeyName() => $relationship->getParentKey(),
-            ])->create([], $parent);
+            ])->prependState($relationship->getQuery()->pendingAttributes)->create([], $parent);
         } elseif ($relationship instanceof BelongsToMany) {
-            $relationship->attach($this->factory->create([], $parent));
+            $relationship->attach(
+                $this->factory->prependState($relationship->getQuery()->pendingAttributes)->create([], $parent)
+            );
         }
     }
 
@@ -64,12 +57,14 @@ class Relationship
      * Specify the model instances to always use when creating relationships.
      *
      * @param  \Illuminate\Support\Collection  $recycle
-     * @return $this
+     * @return static
      */
     public function recycle($recycle)
     {
-        $this->factory = $this->factory->recycle($recycle);
+        $relationship = clone $this;
 
-        return $this;
+        $relationship->factory = $this->factory->recycle($recycle);
+
+        return $relationship;
     }
 }

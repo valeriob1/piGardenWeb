@@ -7,10 +7,8 @@ trait Stats
     /**
      * Check if the application is running in normal conditions
      * (production env, not in console, not in unit tests).
-     *
-     * @return void
      */
-    private function runningInProduction()
+    private function runningInProduction(): bool
     {
         if ($this->app->environment('local')) {
             return false;
@@ -72,9 +70,11 @@ trait Stats
             'BACKPACK_PRO_VERSION' => backpack_pro(),
             'BACKPACK_LICENSE' => config('backpack.base.license_code') ?? false,
             'BACKPACK_TOKEN_USERNAME' => config('backpack.base.token_username') ?? false,
+            'BACKPACK_PROJECT' => config('backpack.base.project') ?? false,
             'BACKPACK_URL' => backpack_url('') ?? false,
         ];
 
+        // send this info to the main website to store it in the db
         $this->makeGuzzleRequest($method, $url, $stats);
     }
 

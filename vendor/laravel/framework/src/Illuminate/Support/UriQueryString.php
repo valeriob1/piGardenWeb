@@ -7,6 +7,9 @@ use Illuminate\Support\Traits\InteractsWithData;
 use League\Uri\QueryString;
 use Stringable;
 
+use function func_get_args;
+use function is_array;
+
 class UriQueryString implements Arrayable, Stringable
 {
     use InteractsWithData;
@@ -22,7 +25,7 @@ class UriQueryString implements Arrayable, Stringable
     /**
      * Retrieve all data from the instance.
      *
-     * @param  array|mixed|null  $keys
+     * @param  mixed  $keys
      * @return array
      */
     public function all($keys = null)

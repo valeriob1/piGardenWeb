@@ -2,6 +2,7 @@
 
 namespace Backpack\CRUD\app\Http\Controllers\Operations;
 
+use Backpack\CRUD\app\Library\CrudPanel\Hooks\Facades\LifecycleHook;
 use Illuminate\Support\Facades\Route;
 
 trait ShowOperation
@@ -30,7 +31,7 @@ trait ShowOperation
         $this->crud->allowAccess('show');
         $this->crud->setOperationSetting('setFromDb', true);
 
-        $this->crud->operation('show', function () {
+        LifecycleHook::hookInto('show:before_setup', function () {
             $this->crud->loadDefaultOperationSettingsFromConfig();
 
             if (! method_exists($this, 'setupShowOperation')) {
@@ -38,11 +39,11 @@ trait ShowOperation
             }
         });
 
-        $this->crud->operation('list', function () {
+        LifecycleHook::hookInto(['list:before_setup'], function () {
             $this->crud->addButton('line', 'show', 'view', 'crud::buttons.show', 'beginning');
         });
 
-        $this->crud->operation(['create', 'update'], function () {
+        LifecycleHook::hookInto(['create:before_setup', 'update:before_setup'], function () {
             $this->crud->addSaveAction([
                 'name' => 'save_and_preview',
                 'visible' => function ($crud) {
@@ -65,12 +66,17 @@ trait ShowOperation
     /**
      * Display the specified resource.
      *
-     * @param  int  $id
+     * @param  int|string  $id
      * @return \Illuminate\Contracts\View\View
      */
     public function show($id)
     {
         $this->crud->hasAccessOrFail('show');
+
+        // If coming from a datatable widget, store the back URL for the back button.
+        if ($backToAllEntriesUrl = backpack_safe_redirect_url(request('_backToAllEntriesUrl'))) {
+            $this->crud->setOperationSetting('backToAllEntriesUrl', $backToAllEntriesUrl);
+        }
 
         // get entry ID from Request (makes sure its the last ID for nested resources)
         $id = $this->crud->getCurrentEntryId() ?? $id;

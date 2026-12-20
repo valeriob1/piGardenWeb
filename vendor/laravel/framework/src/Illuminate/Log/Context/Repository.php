@@ -15,6 +15,11 @@ use Illuminate\Support\Traits\Macroable;
 use RuntimeException;
 use Throwable;
 
+use function array_key_exists;
+use function function_exists;
+use function in_array;
+use function is_array;
+
 class Repository
 {
     use Conditionable, Macroable, SerializesModels;
@@ -152,7 +157,7 @@ class Repository
      */
     public function pull($key, $default = null)
     {
-        return tap($this->get($key, $default), function () use ($key) {
+        return tap($this->get($key, $default), function () use ($key): void {
             $this->forget($key);
         });
     }
@@ -166,7 +171,7 @@ class Repository
      */
     public function pullHidden($key, $default = null)
     {
-        return tap($this->getHidden($key, $default), function () use ($key) {
+        return tap($this->getHidden($key, $default), function () use ($key): void {
             $this->forgetHidden($key);
         });
     }
@@ -191,6 +196,28 @@ class Repository
     public function onlyHidden($keys)
     {
         return array_intersect_key($this->hidden, array_flip($keys));
+    }
+
+    /**
+     * Retrieve all values except those with the given keys.
+     *
+     * @param  array<int, string>  $keys
+     * @return array<string, mixed>
+     */
+    public function except($keys)
+    {
+        return array_diff_key($this->data, array_flip($keys));
+    }
+
+    /**
+     * Retrieve all hidden values except those with the given keys.
+     *
+     * @param  array<int, string>  $keys
+     * @return array<string, mixed>
+     */
+    public function exceptHidden($keys)
+    {
+        return array_diff_key($this->hidden, array_flip($keys));
     }
 
     /**
@@ -225,6 +252,42 @@ class Repository
         );
 
         return $this;
+    }
+
+    /**
+     * Add a context value if it does not exist yet, and return the value.
+     *
+     * @param  string  $key
+     * @param  mixed  $value
+     * @return mixed
+     */
+    public function remember($key, $value)
+    {
+        if ($this->has($key)) {
+            return $this->get($key);
+        }
+
+        return tap(value($value), function ($value) use ($key): void {
+            $this->add($key, $value);
+        });
+    }
+
+    /**
+     * Add a hidden context value if it does not exist yet, and return the value.
+     *
+     * @param  string  $key
+     * @param  mixed  $value
+     * @return mixed
+     */
+    public function rememberHidden($key, #[\SensitiveParameter] $value)
+    {
+        if ($this->hasHidden($key)) {
+            return $this->getHidden($key);
+        }
+
+        return tap(value($value), function ($value) use ($key): void {
+            $this->addHidden($key, $value);
+        });
     }
 
     /**
@@ -322,7 +385,7 @@ class Repository
      */
     public function pop($key)
     {
-        if (! $this->isStackable($key) || ! count($this->data[$key])) {
+        if (! $this->isStackable($key) || empty($this->data[$key])) {
             throw new RuntimeException("Unable to pop value from context stack for key [{$key}].");
         }
 
@@ -362,7 +425,7 @@ class Repository
      */
     public function popHidden($key)
     {
-        if (! $this->isHiddenStackable($key) || ! count($this->hidden[$key])) {
+        if (! $this->isHiddenStackable($key) || empty($this->hidden[$key])) {
             throw new RuntimeException("Unable to pop value from hidden context stack for key [{$key}].");
         }
 
@@ -370,12 +433,32 @@ class Repository
     }
 
     /**
-     * Determine if the given value is in the given stack.
+     * Increment a context counter.
      *
-     * @param  string  $key
-     * @param  mixed  $value
-     * @param  bool  $strict
-     * @return bool
+     * @return $this
+     */
+    public function increment(string $key, int $amount = 1)
+    {
+        $this->add(
+            $key,
+            (int) $this->get($key, 0) + $amount,
+        );
+
+        return $this;
+    }
+
+    /**
+     * Decrement a context counter.
+     *
+     * @return $this
+     */
+    public function decrement(string $key, int $amount = 1)
+    {
+        return $this->increment($key, $amount * -1);
+    }
+
+    /**
+     * Determine if the given value is in the given stack.
      *
      * @throws \RuntimeException
      */
@@ -398,11 +481,6 @@ class Repository
 
     /**
      * Determine if the given value is in the given hidden stack.
-     *
-     * @param  string  $key
-     * @param  mixed  $value
-     * @param  bool  $strict
-     * @return bool
      *
      * @throws \RuntimeException
      */
@@ -448,6 +526,39 @@ class Repository
     }
 
     /**
+     * @template TReturn of mixed
+     *
+     * Run the callback function with the given context values and restore the original context state when complete.
+     *
+     * @param  (callable(): TReturn)  $callback
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $hidden
+     * @return TReturn
+     *
+     * @throws \Throwable
+     */
+    public function scope(callable $callback, array $data = [], array $hidden = [])
+    {
+        $dataBefore = $this->data;
+        $hiddenBefore = $this->hidden;
+
+        if ($data !== []) {
+            $this->add($data);
+        }
+
+        if ($hidden !== []) {
+            $this->addHidden($hidden);
+        }
+
+        try {
+            return $callback();
+        } finally {
+            $this->data = $dataBefore;
+            $this->hidden = $hiddenBefore;
+        }
+    }
+
+    /**
      * Determine if the repository is empty.
      *
      * @return bool
@@ -460,7 +571,7 @@ class Repository
     /**
      * Execute the given callback when context is about to be dehydrated.
      *
-     * @param  callable  $callback
+     * @param  (callable(static): void)  $callback
      * @return $this
      */
     public function dehydrating($callback)
@@ -473,7 +584,7 @@ class Repository
     /**
      * Execute the given callback when context has been hydrated.
      *
-     * @param  callable  $callback
+     * @param  (callable(static): void)  $callback
      * @return $this
      */
     public function hydrated($callback)
@@ -487,7 +598,7 @@ class Repository
      * Handle unserialize exceptions using the given callback.
      *
      * @param  callable|null  $callback
-     * @return static
+     * @return $this
      */
     public function handleUnserializeExceptionsUsing($callback)
     {
@@ -546,7 +657,7 @@ class Repository
     {
         $unserialize = function ($value, $key, $hidden) {
             try {
-                return tap($this->getRestoredPropertyValue(unserialize($value)), function ($value) {
+                return tap($this->getRestoredPropertyValue(unserialize($value)), function ($value): void {
                     if ($value instanceof __PHP_Incomplete_Class) {
                         throw new RuntimeException('Value is incomplete class: '.json_encode($value));
                     }

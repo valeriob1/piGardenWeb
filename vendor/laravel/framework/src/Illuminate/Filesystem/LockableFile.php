@@ -4,6 +4,8 @@ namespace Illuminate\Filesystem;
 
 use Illuminate\Contracts\Filesystem\LockTimeoutException;
 
+use function dirname;
+
 class LockableFile
 {
     /**
@@ -32,7 +34,6 @@ class LockableFile
      *
      * @param  string  $path
      * @param  string  $mode
-     * @return void
      */
     public function __construct($path, $mode)
     {

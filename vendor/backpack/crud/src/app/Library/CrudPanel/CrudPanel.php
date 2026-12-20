@@ -35,7 +35,10 @@ use Exception;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Request as RequestFacade;
+use Illuminate\Support\Facades\Route;
 
 class CrudPanel
 {
@@ -64,31 +67,45 @@ class CrudPanel
 
     protected $request;
 
+    public bool $initialized = false;
+
+    public $controller;
+
     // The following methods are used in CrudController or your EntityCrudController to manipulate the variables above.
 
     public function __construct()
     {
-        $this->setRequest();
+    }
 
-        if ($this->getCurrentOperation()) {
-            $this->setOperation($this->getCurrentOperation());
-        }
+    public function isInitialized()
+    {
+        return $this->initialized;
+    }
+
+    public function initialize(string $controller, $request): self
+    {
+        $this->setRequest($request);
+        $this->setController($controller);
+
+        return $this;
     }
 
     /**
      * Set the request instance for this CRUD.
      *
-     * @param  \Illuminate\Http\Request  $request
+     * @param  Request  $request
      */
-    public function setRequest($request = null)
+    public function setRequest($request = null): self
     {
-        $this->request = $request ?? \Request::instance();
+        $this->request = $request ?? RequestFacade::instance();
+
+        return $this;
     }
 
     /**
      * Get the request instance for this CRUD.
      *
-     * @return \Illuminate\Http\Request
+     * @return Request
      */
     public function getRequest()
     {
@@ -142,6 +159,11 @@ class CrudPanel
         return $this->getModel()->getConnection()->getSchemaBuilder();
     }
 
+    public function setController(string $crudController)
+    {
+        $this->controller = $crudController;
+    }
+
     /**
      * Check if the database connection driver is using mongodb.
      *
@@ -188,6 +210,11 @@ class CrudPanel
      */
     public function setRoute($route)
     {
+        // if the route is a full URL, strip the domain
+        if (str_starts_with($route, url('/'))) {
+            $route = substr($route, strlen(url('/')));
+        }
+
         $this->route = ltrim($route, '/');
     }
 
@@ -206,7 +233,7 @@ class CrudPanel
 
         $complete_route = $route.'.index';
 
-        if (! \Route::has($complete_route)) {
+        if (! Route::has($complete_route)) {
             throw new Exception('There are no routes for this route name.', 404);
         }
 

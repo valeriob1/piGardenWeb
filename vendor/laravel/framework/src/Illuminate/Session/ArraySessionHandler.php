@@ -3,6 +3,7 @@
 namespace Illuminate\Session;
 
 use Illuminate\Support\InteractsWithTime;
+use RuntimeException;
 use SessionHandlerInterface;
 
 class ArraySessionHandler implements SessionHandlerInterface
@@ -17,27 +18,16 @@ class ArraySessionHandler implements SessionHandlerInterface
     protected $storage = [];
 
     /**
-     * The number of minutes the session should be valid.
-     *
-     * @var int
-     */
-    protected $minutes;
-
-    /**
      * Create a new array driven handler instance.
      *
-     * @param  int  $minutes
-     * @return void
+     * @param  int  $minutes  The number of minutes the session should be valid.
      */
-    public function __construct($minutes)
+    public function __construct(protected $minutes)
     {
-        $this->minutes = $minutes;
     }
 
     /**
      * {@inheritdoc}
-     *
-     * @return bool
      */
     public function open($savePath, $sessionName): bool
     {
@@ -46,8 +36,6 @@ class ArraySessionHandler implements SessionHandlerInterface
 
     /**
      * {@inheritdoc}
-     *
-     * @return bool
      */
     public function close(): bool
     {
@@ -56,8 +44,22 @@ class ArraySessionHandler implements SessionHandlerInterface
 
     /**
      * {@inheritdoc}
-     *
-     * @return string|false
+     */
+    public function create_sid(): string
+    {
+        return session_create_id() ?: throw new RuntimeException('Unable to create a session ID.');
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function validateId($id): bool
+    {
+        return isset($this->storage[$id]);
+    }
+
+    /**
+     * {@inheritdoc}
      */
     public function read($sessionId): string|false
     {
@@ -78,8 +80,6 @@ class ArraySessionHandler implements SessionHandlerInterface
 
     /**
      * {@inheritdoc}
-     *
-     * @return bool
      */
     public function write($sessionId, $data): bool
     {
@@ -93,8 +93,6 @@ class ArraySessionHandler implements SessionHandlerInterface
 
     /**
      * {@inheritdoc}
-     *
-     * @return bool
      */
     public function destroy($sessionId): bool
     {
@@ -107,8 +105,6 @@ class ArraySessionHandler implements SessionHandlerInterface
 
     /**
      * {@inheritdoc}
-     *
-     * @return int
      */
     public function gc($lifetime): int
     {

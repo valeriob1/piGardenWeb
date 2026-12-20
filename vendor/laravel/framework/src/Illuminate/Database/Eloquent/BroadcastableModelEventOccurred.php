@@ -13,20 +13,6 @@ class BroadcastableModelEventOccurred implements ShouldBroadcast
     use InteractsWithSockets, SerializesModels;
 
     /**
-     * The model instance corresponding to the event.
-     *
-     * @var \Illuminate\Database\Eloquent\Model
-     */
-    public $model;
-
-    /**
-     * The event name (created, updated, etc.).
-     *
-     * @var string
-     */
-    protected $event;
-
-    /**
      * The channels that the event should be broadcast on.
      *
      * @var array
@@ -57,14 +43,13 @@ class BroadcastableModelEventOccurred implements ShouldBroadcast
     /**
      * Create a new event instance.
      *
-     * @param  \Illuminate\Database\Eloquent\Model  $model
-     * @param  string  $event
-     * @return void
+     * @param  \Illuminate\Database\Eloquent\Model  $model  The model instance corresponding to the event.
+     * @param  string  $event  The event name (created, updated, etc.).
      */
-    public function __construct($model, $event)
-    {
-        $this->model = $model;
-        $this->event = $event;
+    public function __construct(
+        public $model,
+        protected $event,
+    ) {
     }
 
     /**
@@ -75,8 +60,8 @@ class BroadcastableModelEventOccurred implements ShouldBroadcast
     public function broadcastOn()
     {
         $channels = empty($this->channels)
-                ? ($this->model->broadcastOn($this->event) ?: [])
-                : $this->channels;
+            ? ($this->model->broadcastOn($this->event) ?: [])
+            : $this->channels;
 
         return (new BaseCollection($channels))
             ->map(fn ($channel) => $channel instanceof Model ? new PrivateChannel($channel) : $channel)
@@ -93,8 +78,8 @@ class BroadcastableModelEventOccurred implements ShouldBroadcast
         $default = class_basename($this->model).ucfirst($this->event);
 
         return method_exists($this->model, 'broadcastAs')
-                ? ($this->model->broadcastAs($this->event) ?: $default)
-                : $default;
+            ? ($this->model->broadcastAs($this->event) ?: $default)
+            : $default;
     }
 
     /**
@@ -112,7 +97,6 @@ class BroadcastableModelEventOccurred implements ShouldBroadcast
     /**
      * Manually specify the channels the event should broadcast on.
      *
-     * @param  array  $channels
      * @return $this
      */
     public function onChannels(array $channels)

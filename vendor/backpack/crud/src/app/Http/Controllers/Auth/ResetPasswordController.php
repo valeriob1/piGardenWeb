@@ -66,7 +66,7 @@ class ResetPasswordController extends Controller
      * If no token is present, display the link request form.
      *
      * @param  \Illuminate\Http\Request  $request
-     * @param  string|null  $token
+     * @param  ?string  $token
      * @return \Illuminate\Contracts\View\View
      */
     public function showResetForm(Request $request, $token = null)
@@ -97,12 +97,15 @@ class ResetPasswordController extends Controller
             }
         );
 
-        if ($response === Password::PASSWORD_RESET) {
-            // Logging out other devices rehashes the password after login. Let
-            // AuthenticateSession initialise this session with the new hash.
-            backpack_auth()->logoutOtherDevices($request->input('password'));
-            $request->session()->forget('password_hash_'.backpack_guard_name());
-        }
+        // We should attempt to log out all other devices, which will change the
+        // password_hash for this user, in case Backpack's AuthenticateSession
+        // middleware is being used.
+        backpack_auth()->logoutOtherDevices($request->input('password'));
+
+        // Laravel stores the password hash in the session when logging in, but
+        // logging out the other devices has just changed it, so we forget it
+        // and let the AuthenticateSession middleware store the new one.
+        $request->session()->forget('password_hash_'.backpack_guard_name());
 
         // If the password was successfully reset, we will redirect the user back to
         // the application's home authenticated view. If there is an error we can

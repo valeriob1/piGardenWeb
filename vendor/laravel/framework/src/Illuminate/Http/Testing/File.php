@@ -39,7 +39,6 @@ class File extends UploadedFile
      *
      * @param  string  $name
      * @param  resource  $tempFile
-     * @return void
      */
     public function __construct($name, $tempFile)
     {
@@ -104,8 +103,6 @@ class File extends UploadedFile
 
     /**
      * Get the size of the file.
-     *
-     * @return int
      */
     public function getSize(): int
     {
@@ -113,7 +110,7 @@ class File extends UploadedFile
     }
 
     /**
-     * Set the "MIME type" for the file.
+     * Set the MIME type for the file.
      *
      * @param  string  $mimeType
      * @return $this
@@ -127,8 +124,6 @@ class File extends UploadedFile
 
     /**
      * Get the MIME type of the file.
-     *
-     * @return string
      */
     public function getMimeType(): string
     {

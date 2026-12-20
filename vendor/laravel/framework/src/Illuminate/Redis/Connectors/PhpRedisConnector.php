@@ -2,23 +2,34 @@
 
 namespace Illuminate\Redis\Connectors;
 
+use Exception;
 use Illuminate\Contracts\Redis\Connector;
 use Illuminate\Redis\Connections\PhpRedisClusterConnection;
 use Illuminate\Redis\Connections\PhpRedisConnection;
+use Illuminate\Redis\DetectsLostConnections;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Redis as RedisFacade;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use LogicException;
 use Redis;
 use RedisCluster;
 
+use function array_key_exists;
+use function defined;
+use function extension_loaded;
+use function is_array;
+use function is_int;
+use function is_null;
+use function is_string;
+
 class PhpRedisConnector implements Connector
 {
+    use DetectsLostConnections;
+
     /**
      * Create a new connection.
      *
-     * @param  array  $config
-     * @param  array  $options
      * @return \Illuminate\Redis\Connections\PhpRedisConnection
      */
     public function connect(array $config, array $options)
@@ -35,30 +46,40 @@ class PhpRedisConnector implements Connector
             ));
         };
 
-        return new PhpRedisConnection($connector(), $connector, $config);
+        try {
+            $client = $connector();
+        } catch (Exception $e) {
+            if (! $this->causedByLostConnection($e)) {
+                throw $e;
+            }
+
+            $client = $connector();
+        }
+
+        return new PhpRedisConnection($client, $connector, $config);
     }
 
     /**
      * Create a new clustered PhpRedis connection.
      *
-     * @param  array  $config
-     * @param  array  $clusterOptions
-     * @param  array  $options
      * @return \Illuminate\Redis\Connections\PhpRedisClusterConnection
      */
     public function connectToCluster(array $config, array $clusterOptions, array $options)
     {
         $options = array_merge($options, $clusterOptions, Arr::pull($config, 'options', []));
 
-        return new PhpRedisClusterConnection($this->createRedisClusterInstance(
-            array_map([$this, 'buildClusterConnectionString'], $config), $options
-        ));
+        $connector = fn () => $this->createRedisClusterInstance(
+            array_map($this->buildClusterConnectionString(...), $config), $options
+        );
+
+        return new PhpRedisClusterConnection($connector(), $connector, array_merge($config, [
+            'command_retries' => (int) Arr::get($options, 'command_retries', 0),
+        ]));
     }
 
     /**
      * Build a single cluster seed string from an array.
      *
-     * @param  array  $server
      * @return string
      */
     protected function buildClusterConnectionString(array $server)
@@ -69,14 +90,13 @@ class PhpRedisConnector implements Connector
     /**
      * Create the Redis client instance.
      *
-     * @param  array  $config
      * @return \Redis
      *
      * @throws \LogicException
      */
     protected function createClient(array $config)
     {
-        return tap(new Redis, function ($client) use ($config) {
+        return tap(new Redis, function ($client) use ($config): void {
             if ($client instanceof RedisFacade) {
                 throw new LogicException(
                     extension_loaded('redis')
@@ -85,12 +105,14 @@ class PhpRedisConnector implements Connector
                 );
             }
 
+            $this->establishConnection($client, $config);
+
             if (array_key_exists('max_retries', $config)) {
                 $client->setOption(Redis::OPT_MAX_RETRIES, $config['max_retries']);
             }
 
             if (array_key_exists('backoff_algorithm', $config)) {
-                $client->setOption(Redis::OPT_BACKOFF_ALGORITHM, $config['backoff_algorithm']);
+                $client->setOption(Redis::OPT_BACKOFF_ALGORITHM, $this->parseBackoffAlgorithm($config['backoff_algorithm']));
             }
 
             if (array_key_exists('backoff_base', $config)) {
@@ -100,8 +122,6 @@ class PhpRedisConnector implements Connector
             if (array_key_exists('backoff_cap', $config)) {
                 $client->setOption(Redis::OPT_BACKOFF_CAP, $config['backoff_cap']);
             }
-
-            $this->establishConnection($client, $config);
 
             if (! empty($config['password'])) {
                 if (isset($config['username']) && $config['username'] !== '' && is_string($config['password'])) {
@@ -142,6 +162,15 @@ class PhpRedisConnector implements Connector
             if (array_key_exists('compression_level', $config)) {
                 $client->setOption(Redis::OPT_COMPRESSION_LEVEL, $config['compression_level']);
             }
+
+            if (! empty($config['tcp_keepalive'])) {
+                $client->setOption(Redis::OPT_TCP_KEEPALIVE, $config['tcp_keepalive']);
+            }
+
+            if (defined('Redis::OPT_PACK_IGNORE_NUMBERS') &&
+                array_key_exists('pack_ignore_numbers', $config)) {
+                $client->setOption(Redis::OPT_PACK_IGNORE_NUMBERS, $config['pack_ignore_numbers']);
+            }
         });
     }
 
@@ -149,7 +178,6 @@ class PhpRedisConnector implements Connector
      * Establish a connection with the Redis host.
      *
      * @param  \Redis  $client
-     * @param  array  $config
      * @return void
      */
     protected function establishConnection($client, array $config)
@@ -169,7 +197,7 @@ class PhpRedisConnector implements Connector
         }
 
         if (version_compare(phpversion('redis'), '5.3.0', '>=') && ! is_null($context = Arr::get($config, 'context'))) {
-            $parameters[] = $context;
+            $parameters[] = $this->normalizeContext($context);
         }
 
         $client->{$persistent ? 'pconnect' : 'connect'}(...$parameters);
@@ -178,8 +206,6 @@ class PhpRedisConnector implements Connector
     /**
      * Create a new redis cluster instance.
      *
-     * @param  array  $servers
-     * @param  array  $options
      * @return \RedisCluster
      */
     protected function createRedisClusterInstance(array $servers, array $options)
@@ -192,15 +218,17 @@ class PhpRedisConnector implements Connector
             isset($options['persistent']) && $options['persistent'],
         ];
 
-        if (version_compare(phpversion('redis'), '4.3.0', '>=')) {
+        if (version_compare(phpversion('redis'), '5.3.2', '>=')) {
+            $parameters[] = $this->formatClusterPassword($options);
+
+            if (! is_null($context = Arr::get($options, 'context'))) {
+                $parameters[] = $this->normalizeClusterContext($context);
+            }
+        } elseif (version_compare(phpversion('redis'), '4.3.0', '>=')) {
             $parameters[] = $options['password'] ?? null;
         }
 
-        if (version_compare(phpversion('redis'), '5.3.2', '>=') && ! is_null($context = Arr::get($options, 'context'))) {
-            $parameters[] = $context;
-        }
-
-        return tap(new RedisCluster(...$parameters), function ($client) use ($options) {
+        return tap(new RedisCluster(...$parameters), function ($client) use ($options): void {
             if (! empty($options['prefix'])) {
                 $client->setOption(Redis::OPT_PREFIX, $options['prefix']);
             }
@@ -224,21 +252,136 @@ class PhpRedisConnector implements Connector
             if (array_key_exists('compression_level', $options)) {
                 $client->setOption(Redis::OPT_COMPRESSION_LEVEL, $options['compression_level']);
             }
+
+            if (! empty($options['tcp_keepalive'])) {
+                $client->setOption(Redis::OPT_TCP_KEEPALIVE, $options['tcp_keepalive']);
+            }
+
+            if (array_key_exists('max_retries', $options)) {
+                $client->setOption(Redis::OPT_MAX_RETRIES, $options['max_retries']);
+            }
+
+            if (array_key_exists('backoff_algorithm', $options)) {
+                $client->setOption(Redis::OPT_BACKOFF_ALGORITHM, $this->parseBackoffAlgorithm($options['backoff_algorithm']));
+            }
+
+            if (array_key_exists('backoff_base', $options)) {
+                $client->setOption(Redis::OPT_BACKOFF_BASE, $options['backoff_base']);
+            }
+
+            if (array_key_exists('backoff_cap', $options)) {
+                $client->setOption(Redis::OPT_BACKOFF_CAP, $options['backoff_cap']);
+            }
         });
     }
 
     /**
      * Format the host using the scheme if available.
      *
-     * @param  array  $options
      * @return string
      */
     protected function formatHost(array $options)
     {
-        if (isset($options['scheme'])) {
-            return Str::start($options['host'], "{$options['scheme']}://");
+        $host = $options['host'] ?? null;
+
+        if (! is_string($host) || $host === '') {
+            throw new InvalidArgumentException('Redis host must be a non-empty string.');
         }
 
-        return $options['host'];
+        $hostScheme = parse_url($host, PHP_URL_SCHEME);
+
+        if (isset($options['scheme'])) {
+            if (is_string($hostScheme)) {
+                if (strcasecmp($hostScheme, $options['scheme']) !== 0) {
+                    throw new InvalidArgumentException('The scheme configured in the Redis host option must match the scheme option.');
+                }
+
+                return $host;
+            }
+
+            return Str::start($host, "{$options['scheme']}://");
+        }
+
+        return $host;
+    }
+
+    /**
+     * Normalize the SSL context for a single Redis connection.
+     *
+     * Redis::connect() expects the context as ['stream' => ['verify_peer' => false, ...]].
+     *
+     * @return array
+     */
+    protected function normalizeContext(array $context)
+    {
+        if (isset($context['stream'])) {
+            return $context;
+        }
+
+        if (isset($context['ssl']) && is_array($context['ssl'])) {
+            return ['stream' => $context['ssl']];
+        }
+
+        return ['stream' => $context];
+    }
+
+    /**
+     * Normalize the SSL context for a RedisCluster connection.
+     *
+     * RedisCluster::__construct() expects a flat context ['verify_peer' => false, ...].
+     *
+     * @return array
+     */
+    protected function normalizeClusterContext(array $context)
+    {
+        if (isset($context['ssl']) && is_array($context['ssl'])) {
+            return $context['ssl'];
+        }
+
+        if (isset($context['stream']) && is_array($context['stream'])) {
+            return $context['stream'];
+        }
+
+        return $context;
+    }
+
+    /**
+     * Format the password for a Redis cluster connection.
+     *
+     * @return string|array|null
+     */
+    protected function formatClusterPassword(array $options)
+    {
+        $password = $options['password'] ?? null;
+
+        if (isset($options['username']) && $options['username'] !== '' && is_string($password)) {
+            return [$options['username'], $password];
+        }
+
+        return $password;
+    }
+
+    /**
+     * Parse a "friendly" backoff algorithm name into an integer.
+     *
+     * @return int
+     *
+     * @throws \InvalidArgumentException
+     */
+    protected function parseBackoffAlgorithm(mixed $algorithm)
+    {
+        if (is_int($algorithm)) {
+            return $algorithm;
+        }
+
+        return match ($algorithm) {
+            'default' => Redis::BACKOFF_ALGORITHM_DEFAULT,
+            'decorrelated_jitter' => Redis::BACKOFF_ALGORITHM_DECORRELATED_JITTER,
+            'equal_jitter' => Redis::BACKOFF_ALGORITHM_EQUAL_JITTER,
+            'exponential' => Redis::BACKOFF_ALGORITHM_EXPONENTIAL,
+            'uniform' => Redis::BACKOFF_ALGORITHM_UNIFORM,
+            'constant' => Redis::BACKOFF_ALGORITHM_CONSTANT,
+            default => throw new InvalidArgumentException("Algorithm [{$algorithm}] is not a valid PhpRedis backoff algorithm.")
+        };
     }
 }

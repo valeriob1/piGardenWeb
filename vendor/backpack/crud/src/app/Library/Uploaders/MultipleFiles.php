@@ -22,7 +22,7 @@ class MultipleFiles extends Uploader
         }
 
         $filesToDelete = $this->getFilesToDeleteFromRequest();
-        $value = $value ?? collect(CRUD::getRequest()->file($this->getNameForRequest()))->flatten()->toArray();
+        $value = $value ?? collect($value)->flatten()->toArray();
         $previousFiles = $this->getPreviousFiles($entry) ?? [];
 
         if (is_array($previousFiles) && empty($previousFiles[0] ?? [])) {
@@ -63,24 +63,20 @@ class MultipleFiles extends Uploader
             $previousFiles[] = $this->getPath().$fileName;
         }
 
-        return isset($entry->getCasts()[$this->getName()]) ? $previousFiles : json_encode($previousFiles);
+        $previousFiles = array_values($previousFiles);
+
+        if (empty($previousFiles)) {
+            return null;
+        }
+
+        return isset($entry->getCasts()[$this->getName()]) || $this->isFake() ? $previousFiles : json_encode($previousFiles);
     }
 
+    /** @codeCoverageIgnore */
     public function uploadRepeatableFiles($files, $previousRepeatableValues, $entry = null)
     {
         $ownedFiles = $this->getStoredFilesList($previousRepeatableValues);
         $fileOrder = [];
-
-        // name all the files before storing any, so a file that is not allowed does not leave the others behind
-        $filesToStore = [];
-
-        foreach ($files as $row => $rowFiles) {
-            foreach ((array) ($rowFiles ?? []) as $file) {
-                if ($file instanceof UploadedFile && $file->isValid()) {
-                    $filesToStore[] = [$row, $file, $this->getFileName($file)];
-                }
-            }
-        }
 
         // the request order can only reference files this entry already owns
         foreach ($this->getFileOrderFromRequest() as $row => $rowFiles) {
@@ -95,6 +91,17 @@ class MultipleFiles extends Uploader
             foreach ((array) $rowFiles as $file) {
                 if (($ownedFile = $this->pullOwnedFile($file, $ownedFiles)) !== null) {
                     $fileOrder[$row][] = $ownedFile;
+                }
+            }
+        }
+
+        // name all the files before storing any, so a file that is not allowed does not leave the others behind
+        $filesToStore = [];
+
+        foreach ($files as $row => $rowFiles) {
+            foreach ((array) ($rowFiles ?? []) as $file) {
+                if ($file instanceof UploadedFile && $file->isValid()) {
+                    $filesToStore[] = [$row, $file, $this->getFileName($file)];
                 }
             }
         }
@@ -116,12 +123,12 @@ class MultipleFiles extends Uploader
         return $fileOrder;
     }
 
-    protected function hasDeletedFiles($value): bool
+    public function hasDeletedFiles($value): bool
     {
         return empty($this->getFilesToDeleteFromRequest()) ? false : true;
     }
 
-    protected function getEntryAttributeValue(Model $entry)
+    public function getEntryAttributeValue(Model $entry)
     {
         $value = $entry->{$this->getAttributeName()};
 
@@ -130,6 +137,6 @@ class MultipleFiles extends Uploader
 
     private function getFilesToDeleteFromRequest(): array
     {
-        return collect(CRUD::getRequest()->get('clear_'.$this->getNameForRequest()))->flatten()->toArray();
+        return collect(CRUD::getRequest()->input('clear_'.$this->getNameForRequest()))->flatten()->toArray();
     }
 }

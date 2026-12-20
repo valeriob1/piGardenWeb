@@ -2,9 +2,13 @@
 
 namespace Illuminate\Queue\Middleware;
 
+use Closure;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Container\Container;
 use Throwable;
+
+use function call_user_func;
+use function is_string;
 
 class ThrottlesExceptions
 {
@@ -23,23 +27,9 @@ class ThrottlesExceptions
     protected $byJob = false;
 
     /**
-     * The maximum number of attempts allowed before rate limiting applies.
-     *
-     * @var int
-     */
-    protected $maxAttempts;
-
-    /**
-     * The number of seconds until the maximum attempts are reset.
-     *
-     * @var int
-     */
-    protected $decaySeconds;
-
-    /**
      * The number of minutes to wait before retrying the job after an exception.
      *
-     * @var int
+     * @var int|(\Closure(\Throwable): int)
      */
     protected $retryAfterMinutes = 0;
 
@@ -58,6 +48,20 @@ class ThrottlesExceptions
     protected $whenCallback;
 
     /**
+     * The callbacks that determine if the job should be deleted.
+     *
+     * @var callable[]
+     */
+    protected array $deleteWhenCallbacks = [];
+
+    /**
+     * The callbacks that determine if the job should be failed.
+     *
+     * @var callable[]
+     */
+    protected array $failWhenCallbacks = [];
+
+    /**
      * The prefix of the rate limiter key.
      *
      * @var string
@@ -74,14 +78,13 @@ class ThrottlesExceptions
     /**
      * Create a new middleware instance.
      *
-     * @param  int  $maxAttempts
-     * @param  int  $decaySeconds
-     * @return void
+     * @param  int  $maxAttempts  The maximum number of attempts allowed before rate limiting applies.
+     * @param  int  $decaySeconds  The number of seconds until the maximum attempts are reset.
      */
-    public function __construct($maxAttempts = 10, $decaySeconds = 600)
-    {
-        $this->maxAttempts = $maxAttempts;
-        $this->decaySeconds = $decaySeconds;
+    public function __construct(
+        protected $maxAttempts = 10,
+        protected $decaySeconds = 600,
+    ) {
     }
 
     /**
@@ -90,6 +93,8 @@ class ThrottlesExceptions
      * @param  mixed  $job
      * @param  callable  $next
      * @return mixed
+     *
+     * @throws \Throwable
      */
     public function handle($job, $next)
     {
@@ -104,24 +109,31 @@ class ThrottlesExceptions
 
             $this->limiter->clear($jobKey);
         } catch (Throwable $throwable) {
-            if ($this->whenCallback && ! call_user_func($this->whenCallback, $throwable)) {
+            if ($this->whenCallback && ! call_user_func($this->whenCallback, $throwable, $this->limiter)) {
                 throw $throwable;
             }
 
-            if ($this->reportCallback && call_user_func($this->reportCallback, $throwable)) {
+            if ($this->reportCallback && call_user_func($this->reportCallback, $throwable, $this->limiter)) {
                 report($throwable);
+            }
+
+            if ($this->shouldDelete($throwable)) {
+                return $job->delete();
+            }
+
+            if ($this->shouldFail($throwable)) {
+                return $job->fail($throwable);
             }
 
             $this->limiter->hit($jobKey, $this->decaySeconds);
 
-            return $job->release($this->retryAfterMinutes * 60);
+            return $job->release($this->getTimeUntilNextRetryAfterException($throwable));
         }
     }
 
     /**
      * Specify a callback that should determine if rate limiting behavior should apply.
      *
-     * @param  callable  $callback
      * @return $this
      */
     public function when(callable $callback)
@@ -132,9 +144,52 @@ class ThrottlesExceptions
     }
 
     /**
+     * Add a callback that should determine if the job should be deleted.
+     *
+     * @return $this
+     */
+    public function deleteWhen(callable|string $callback)
+    {
+        $this->deleteWhenCallbacks[] = is_string($callback)
+            ? fn (Throwable $e): bool => $e instanceof $callback
+            : $callback;
+
+        return $this;
+    }
+
+    /**
+     * Add a callback that should determine if the job should be failed.
+     *
+     * @return $this
+     */
+    public function failWhen(callable|string $callback)
+    {
+        $this->failWhenCallbacks[] = is_string($callback)
+            ? fn (Throwable $e): bool => $e instanceof $callback
+            : $callback;
+
+        return $this;
+    }
+
+    /**
+     * Run the skip / delete callbacks to determine if the job should be deleted for the given exception.
+     */
+    protected function shouldDelete(Throwable $throwable): bool
+    {
+        return array_any($this->deleteWhenCallbacks, fn ($callback) => call_user_func($callback, $throwable));
+    }
+
+    /**
+     * Run the skip / fail callbacks to determine if the job should be failed for the given exception.
+     */
+    protected function shouldFail(Throwable $throwable): bool
+    {
+        return array_any($this->failWhenCallbacks, fn ($callback) => call_user_func($callback, $throwable));
+    }
+
+    /**
      * Set the prefix of the rate limiter key.
      *
-     * @param  string  $prefix
      * @return $this
      */
     public function withPrefix(string $prefix)
@@ -147,7 +202,7 @@ class ThrottlesExceptions
     /**
      * Specify the number of minutes a job should be delayed when it is released (before it has reached its max exceptions).
      *
-     * @param  int  $backoff
+     * @param  int|(\Closure(\Throwable): int)  $backoff
      * @return $this
      */
     public function backoff($backoff)
@@ -155,6 +210,20 @@ class ThrottlesExceptions
         $this->retryAfterMinutes = $backoff;
 
         return $this;
+    }
+
+    /**
+     * Get the number of seconds that should elapse before the job is retried after an exception.
+     *
+     * @return int
+     */
+    protected function getTimeUntilNextRetryAfterException(Throwable $throwable)
+    {
+        $backoff = $this->retryAfterMinutes instanceof Closure
+            ? call_user_func($this->retryAfterMinutes, $throwable)
+            : $this->retryAfterMinutes;
+
+        return $backoff * 60;
     }
 
     /**
@@ -171,7 +240,11 @@ class ThrottlesExceptions
             return $this->prefix.$job->job->uuid();
         }
 
-        return $this->prefix.md5(get_class($job));
+        $jobName = method_exists($job, 'displayName')
+            ? $job->displayName()
+            : $job::class;
+
+        return $this->prefix.hash('xxh128', $jobName);
     }
 
     /**
@@ -202,12 +275,11 @@ class ThrottlesExceptions
     /**
      * Report exceptions and optionally specify a callback that determines if the exception should be reported.
      *
-     * @param  callable|null  $callback
      * @return $this
      */
     public function report(?callable $callback = null)
     {
-        $this->reportCallback = $callback ?? fn () => true;
+        $this->reportCallback = $callback ?? fn (): bool => true;
 
         return $this;
     }

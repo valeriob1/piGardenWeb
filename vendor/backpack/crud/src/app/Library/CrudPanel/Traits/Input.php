@@ -17,7 +17,7 @@ trait Input
      * Returns the direct inputs parsed for model and relationship creation.
      *
      * @param  array  $inputs
-     * @param  null|array  $relationDetails
+     * @param  ?array  $relationDetails
      * @param  bool|string  $relationMethod
      * @return array
      */
@@ -49,7 +49,9 @@ trait Input
 
         $input = $this->decodeJsonCastedAttributes($input, $model);
         $input = $this->compactFakeFields($input, $model, $fields);
-        $input = $this->includeMorphToInputsFromRelationship($input);
+        if (! $relationMethod) {
+            $input = $this->includeMorphToInputsFromRelationship($input);
+        }
         $input = $this->excludeRelationFieldsExceptBelongsTo($input, $fields, $relationMethod);
         $input = $this->changeBelongsToNamesFromRelationshipToForeignKey($input, $fields);
         $input = $this->getVerifiedBelongsToInputs($input, $fields);

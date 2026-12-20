@@ -2,15 +2,16 @@
 
 namespace Illuminate\Filesystem;
 
+use function function_exists;
+
 if (! function_exists('Illuminate\Filesystem\join_paths')) {
     /**
      * Join the given paths together.
      *
      * @param  string|null  $basePath
      * @param  string  ...$paths
-     * @return string
      */
-    function join_paths($basePath, ...$paths)
+    function join_paths($basePath, ...$paths): string
     {
         foreach ($paths as $index => $path) {
             if (empty($path) && $path !== '0') {

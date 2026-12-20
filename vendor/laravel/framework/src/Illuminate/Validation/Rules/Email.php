@@ -11,6 +11,10 @@ use Illuminate\Support\Traits\Conditionable;
 use Illuminate\Support\Traits\Macroable;
 use InvalidArgumentException;
 
+use function call_user_func;
+use function is_callable;
+use function is_null;
+
 class Email implements Rule, DataAwareRule, ValidatorAwareRule
 {
     use Conditionable, Macroable;
@@ -51,7 +55,7 @@ class Email implements Rule, DataAwareRule, ValidatorAwareRule
     protected $messages = [];
 
     /**
-     * The callback that will generate the "default" version of the file rule.
+     * The callback that will generate the "default" version of the email rule.
      *
      * @var string|array|callable|null
      */
@@ -63,7 +67,9 @@ class Email implements Rule, DataAwareRule, ValidatorAwareRule
      * If no arguments are passed, the default email rule configuration will be returned.
      *
      * @param  static|callable|null  $callback
-     * @return static|void
+     * @return ($callback is null ? static : void)
+     *
+     * @throws \InvalidArgumentException
      */
     public static function defaults($callback = null)
     {
@@ -79,7 +85,7 @@ class Email implements Rule, DataAwareRule, ValidatorAwareRule
     }
 
     /**
-     * Get the default configuration of the file rule.
+     * Get the default configuration of the email rule.
      *
      * @return static
      */
@@ -95,7 +101,6 @@ class Email implements Rule, DataAwareRule, ValidatorAwareRule
     /**
      * Ensure that the email is an RFC compliant email address.
      *
-     * @param  bool  $strict
      * @return $this
      */
     public function rfcCompliant(bool $strict = false)
@@ -148,7 +153,6 @@ class Email implements Rule, DataAwareRule, ValidatorAwareRule
     /**
      * Ensure the email address is valid using PHP's native email validation functions.
      *
-     * @param  bool  $allowUnicode
      * @return $this
      */
     public function withNativeValidation(bool $allowUnicode = false)
@@ -185,10 +189,6 @@ class Email implements Rule, DataAwareRule, ValidatorAwareRule
     public function passes($attribute, $value)
     {
         $this->messages = [];
-
-        if (! is_string($value) && ! (is_object($value) && method_exists($value, '__toString'))) {
-            return false;
-        }
 
         $validator = Validator::make(
             $this->data,

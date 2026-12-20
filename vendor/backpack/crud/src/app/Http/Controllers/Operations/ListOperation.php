@@ -2,6 +2,8 @@
 
 namespace Backpack\CRUD\app\Http\Controllers\Operations;
 
+use Backpack\CRUD\app\Library\CrudPanel\Hooks\Facades\LifecycleHook;
+use Backpack\CRUD\app\Library\Support\DatatableCache;
 use Illuminate\Support\Facades\Route;
 
 trait ListOperation
@@ -43,8 +45,9 @@ trait ListOperation
     {
         $this->crud->allowAccess('list');
 
-        $this->crud->operation('list', function () {
+        LifecycleHook::hookInto('list:before_setup', function () {
             $this->crud->loadDefaultOperationSettingsFromConfig();
+            $this->crud->setOperationSetting('datatablesUrl', $this->crud->getRoute());
         });
     }
 
@@ -59,6 +62,7 @@ trait ListOperation
 
         $this->data['crud'] = $this->crud;
         $this->data['title'] = $this->crud->getTitle() ?? mb_ucfirst($this->crud->entity_name_plural);
+        $this->data['controller'] = get_class($this);
 
         // load the view from /resources/views/vendor/backpack/crud/ if it exists, otherwise load the one in the package
         return view($this->crud->getListView(), $this->data);
@@ -73,11 +77,16 @@ trait ListOperation
     {
         $this->crud->hasAccessOrFail('list');
 
+        // If there's a config closure in the cache for this CRUD, run that configuration closure.
+        // This is done in order to allow the developer to configure the datatable component.
+        DatatableCache::applyFromRequest($this->crud);
+
         $this->crud->applyUnappliedFilters();
 
         $start = (int) request()->input('start');
         $length = (int) request()->input('length');
         $search = request()->input('search');
+        $searchTerm = is_array($search) ? ($search['value'] ?? null) : null;
 
         // check if length is allowed by developer
         if ($length && ! in_array($length, $this->crud->getPageLengthMenu()[0])) {
@@ -86,10 +95,10 @@ trait ListOperation
             ], 400);
         }
 
-        // if a search term was present
-        if ($search && $search['value'] ?? false) {
+        // if a search term was present (strict check, so that "0" is also a valid search term)
+        if (is_string($searchTerm) && $searchTerm !== '') {
             // filter the results accordingly
-            $this->crud->applySearchTerm($search['value']);
+            $this->crud->applySearchTerm($searchTerm);
         }
         // start the results according to the datatables pagination
         if ($start) {
@@ -103,10 +112,10 @@ trait ListOperation
         $this->crud->applyDatatableOrder();
 
         $entries = $this->crud->getEntries();
-
+        $requestTotalEntryCount = request()->input('totalEntryCount') ? (int) request()->input('totalEntryCount') : null;
         // if show entry count is disabled we use the "simplePagination" technique to move between pages.
         if ($this->crud->getOperationSetting('showEntryCount')) {
-            $totalEntryCount = (int) (request()->get('totalEntryCount') ?: $this->crud->getTotalQueryCount());
+            $totalEntryCount = (int) ($requestTotalEntryCount ?: $this->crud->getTotalQueryCount());
             $filteredEntryCount = $this->crud->getFilteredQueryCount() ?? $totalEntryCount;
         } else {
             $totalEntryCount = $length;

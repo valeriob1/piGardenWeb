@@ -4,6 +4,9 @@ namespace Illuminate\Support;
 
 use RuntimeException;
 
+use function array_key_exists;
+use function is_float;
+
 class Lottery
 {
     /**
@@ -45,13 +48,18 @@ class Lottery
      * Create a new Lottery instance.
      *
      * @param  int|float  $chances
-     * @param  int|null  $outOf
-     * @return void
+     * @param  int<1, max>|null  $outOf
+     *
+     * @throws \RuntimeException
      */
     public function __construct($chances, $outOf = null)
     {
         if ($outOf === null && is_float($chances) && $chances > 1) {
             throw new RuntimeException('Float must not be greater than 1.');
+        }
+
+        if ($outOf !== null && $outOf < 1) {
+            throw new RuntimeException('Lottery "out of" value must be greater than or equal to 1.');
         }
 
         $this->chances = $chances;
@@ -112,7 +120,7 @@ class Lottery
      * Run the lottery.
      *
      * @param  null|int  $times
-     * @return mixed
+     * @return ($times is null ? mixed : list<mixed>)
      */
     public function choose($times = null)
     {
@@ -138,8 +146,8 @@ class Lottery
     protected function runCallback(...$args)
     {
         return $this->wins()
-            ? ($this->winner ?? fn () => true)(...$args)
-            : ($this->loser ?? fn () => false)(...$args);
+            ? ($this->winner ?? fn (): bool => true)(...$args)
+            : ($this->loser ?? fn (): bool => false)(...$args);
     }
 
     /**
@@ -159,7 +167,7 @@ class Lottery
      */
     protected static function resultFactory()
     {
-        return static::$resultFactory ?? fn ($chances, $outOf) => $outOf === null
+        return static::$resultFactory ?? fn ($chances, $outOf): bool => $outOf === null
             ? random_int(0, PHP_INT_MAX) / PHP_INT_MAX <= $chances
             : random_int(1, $outOf) <= $chances;
     }
@@ -172,7 +180,7 @@ class Lottery
      */
     public static function alwaysWin($callback = null)
     {
-        self::setResultFactory(fn () => true);
+        self::setResultFactory(fn (): bool => true);
 
         if ($callback === null) {
             return;
@@ -184,14 +192,14 @@ class Lottery
     }
 
     /**
-     * Force the lottery to always result in a lose.
+     * Force the lottery to always result in a loss.
      *
      * @param  callable|null  $callback
      * @return void
      */
     public static function alwaysLose($callback = null)
     {
-        self::setResultFactory(fn () => false);
+        self::setResultFactory(fn (): bool => false);
 
         if ($callback === null) {
             return;

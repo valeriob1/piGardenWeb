@@ -2,6 +2,7 @@
 
 namespace Illuminate\Console\View\Components;
 
+use Illuminate\Console\View\TaskResult;
 use Illuminate\Support\InteractsWithTime;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
@@ -19,6 +20,8 @@ class Task extends Component
      * @param  (callable(): bool)|null  $task
      * @param  int  $verbosity
      * @return void
+     *
+     * @throws \Throwable
      */
     public function render($description, $task = null, $verbosity = OutputInterface::VERBOSITY_NORMAL)
     {
@@ -28,16 +31,16 @@ class Task extends Component
             Mutators\EnsureRelativePaths::class,
         ]);
 
-        $descriptionWidth = mb_strlen(preg_replace("/\<[\w=#\/\;,:.&,%?]+\>|\\e\[\d+m/", '$1', $description) ?? '');
+        $descriptionWidth = mb_strwidth(preg_replace("/\<[\w=#\/\;,:.&,%?]+\>|\\e\[\d+m/", '$1', $description) ?? '');
 
         $this->output->write("  $description ", false, $verbosity);
 
         $startTime = microtime(true);
 
-        $result = false;
+        $result = TaskResult::Failure->value;
 
         try {
-            $result = ($task ?: fn () => true)();
+            $result = ($task ?: fn () => TaskResult::Success->value)();
         } catch (Throwable $e) {
             throw $e;
         } finally {
@@ -45,7 +48,7 @@ class Task extends Component
                 ? (' '.$this->runTimeForHumans($startTime))
                 : '';
 
-            $runTimeWidth = mb_strlen($runTime);
+            $runTimeWidth = mb_strwidth($runTime);
             $width = min(terminal()->width(), 150);
             $dots = max($width - $descriptionWidth - $runTimeWidth - 10, 0);
 
@@ -53,7 +56,11 @@ class Task extends Component
             $this->output->write("<fg=gray>$runTime</>", false, $verbosity);
 
             $this->output->writeln(
-                $result !== false ? ' <fg=green;options=bold>DONE</>' : ' <fg=red;options=bold>FAIL</>',
+                match ($result) {
+                    TaskResult::Failure->value => ' <fg=red;options=bold>FAIL</>',
+                    TaskResult::Skipped->value => ' <fg=yellow;options=bold>SKIPPED</>',
+                    default => ' <fg=green;options=bold>DONE</>'
+                },
                 $verbosity,
             );
         }

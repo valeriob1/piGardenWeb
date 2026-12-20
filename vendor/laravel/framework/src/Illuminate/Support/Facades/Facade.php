@@ -5,6 +5,7 @@ namespace Illuminate\Support\Facades;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Benchmark;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Js;
 use Illuminate\Support\Number;
@@ -14,6 +15,8 @@ use Illuminate\Support\Uri;
 use Mockery;
 use Mockery\LegacyMockInterface;
 use RuntimeException;
+
+use function func_get_args;
 
 abstract class Facade
 {
@@ -41,7 +44,6 @@ abstract class Facade
     /**
      * Run a Closure when the facade has been resolved.
      *
-     * @param  \Closure  $callback
      * @return void
      */
     public static function resolved(Closure $callback)
@@ -52,7 +54,7 @@ abstract class Facade
             $callback(static::getFacadeRoot(), static::$app);
         }
 
-        static::$app->afterResolving($accessor, function ($service, $app) use ($callback) {
+        static::$app->afterResolving($accessor, function ($service, $app) use ($callback): void {
             $callback($service, $app);
         });
     }
@@ -67,7 +69,7 @@ abstract class Facade
         if (! static::isMock()) {
             $class = static::getMockableClass();
 
-            return tap($class ? Mockery::spy($class) : Mockery::spy(), function ($spy) {
+            return tap($class ? Mockery::spy($class) : Mockery::spy(), function ($spy): void {
                 static::swap($spy);
             });
         }
@@ -128,7 +130,7 @@ abstract class Facade
      */
     protected static function createFreshMockInstance()
     {
-        return tap(static::createMock(), function ($mock) {
+        return tap(static::createMock(), function ($mock): void {
             static::swap($mock);
 
             $mock->shouldAllowMockingProtectedMethods();
@@ -168,7 +170,7 @@ abstract class Facade
     protected static function getMockableClass()
     {
         if ($root = static::getFacadeRoot()) {
-            return get_class($root);
+            return $root::class;
         }
     }
 
@@ -246,12 +248,12 @@ abstract class Facade
     /**
      * Clear a resolved facade instance.
      *
-     * @param  string  $name
+     * @param  ?string  $name
      * @return void
      */
-    public static function clearResolvedInstance($name)
+    public static function clearResolvedInstance($name = null)
     {
-        unset(static::$resolvedInstance[$name]);
+        unset(static::$resolvedInstance[$name ?? static::getFacadeAccessor()]);
     }
 
     /**
@@ -276,6 +278,7 @@ abstract class Facade
             'Arr' => Arr::class,
             'Artisan' => Artisan::class,
             'Auth' => Auth::class,
+            'Benchmark' => Benchmark::class,
             'Blade' => Blade::class,
             'Broadcast' => Broadcast::class,
             'Bus' => Bus::class,
@@ -293,6 +296,7 @@ abstract class Facade
             'Gate' => Gate::class,
             'Hash' => Hash::class,
             'Http' => Http::class,
+            'Image' => Image::class,
             'Js' => Js::class,
             'Lang' => Lang::class,
             'Log' => Log::class,
@@ -312,8 +316,8 @@ abstract class Facade
             'Session' => Session::class,
             'Storage' => Storage::class,
             'Str' => Str::class,
-            'URL' => URL::class,
             'Uri' => Uri::class,
+            'URL' => URL::class,
             'Validator' => Validator::class,
             'View' => View::class,
             'Vite' => Vite::class,

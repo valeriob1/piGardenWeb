@@ -2,6 +2,9 @@
 
 namespace Backpack\CRUD\app\Library\CrudPanel\Traits;
 
+use Backpack\CRUD\app\Library\CrudPanel\Hooks\Facades\LifecycleHook;
+use Illuminate\Support\Facades\Route;
+
 trait Operations
 {
     /*
@@ -40,7 +43,7 @@ trait Operations
      */
     public function getCurrentOperation()
     {
-        return $this->currentOperation ?? \Route::getCurrentRoute()->action['operation'] ?? null;
+        return $this->currentOperation ?? Route::getCurrentRoute()->action['operation'] ?? null;
     }
 
     /**
@@ -59,30 +62,34 @@ trait Operations
      * @param  string|array  $operation  Operation name in string form
      * @param  bool|\Closure  $closure  Code that calls CrudPanel methods.
      * @return void
+     *
+     * @deprecated use LifecycleHook::hookInto($operation.':before_setup', $closure) instead
      */
     public function operation($operations, $closure = false)
     {
-        return $this->configureOperation($operations, $closure);
+        $operations = is_array($operations) ? $operations : [$operations];
+        foreach ($operations as $operation) {
+            LifecycleHook::hookInto($operation.':before_setup', $closure);
+        }
     }
 
     /**
      * Store a closure which configures a certain operation inside settings.
-     * Allc configurations are put inside that operation's namespace.
+     * All configurations are put inside that operation's namespace.
      * Ex: show.configuration.
      *
      * @param  string|array  $operation  Operation name in string form
      * @param  bool|\Closure  $closure  Code that calls CrudPanel methods.
      * @return void
+     *
+     * @deprecated use LifecycleHook::hookInto($operation.':before_setup', $closure) instead
      */
     public function configureOperation($operations, $closure = false)
     {
-        $operations = (array) $operations;
+        $operations = is_array($operations) ? $operations : [$operations];
 
         foreach ($operations as $operation) {
-            $configuration = (array) $this->get($operation.'.configuration');
-            $configuration[] = $closure;
-
-            $this->set($operation.'.configuration', $configuration);
+            LifecycleHook::hookInto($operation.':before_setup', $closure);
         }
     }
 
@@ -91,24 +98,15 @@ trait Operations
      * This is called when an operation does setCurrentOperation().
      *
      *
-     * @param  string|array  $operations  [description]
+     * @param  string|array  $operations
      * @return void
      */
     public function applyConfigurationFromSettings($operations)
     {
-        $operations = (array) $operations;
+        $operations = is_array($operations) ? $operations : [$operations];
 
         foreach ($operations as $operation) {
-            $configuration = (array) $this->get($operation.'.configuration');
-
-            if (count($configuration)) {
-                foreach ($configuration as $closure) {
-                    if (is_callable($closure)) {
-                        // apply the closure
-                        ($closure)();
-                    }
-                }
-            }
+            LifecycleHook::trigger($operation.':before_setup');
         }
     }
 }

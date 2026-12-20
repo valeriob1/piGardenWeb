@@ -4,6 +4,10 @@ namespace Illuminate\Http\Concerns;
 
 use Illuminate\Support\Str;
 
+use function count;
+use function in_array;
+use function is_null;
+
 trait InteractsWithContentTypes
 {
     /**
@@ -13,7 +17,7 @@ trait InteractsWithContentTypes
      */
     public function isJson()
     {
-        return Str::contains($this->header('CONTENT_TYPE') ?? '', ['/json', '+json']);
+        return Str::contains($this->header('CONTENT_TYPE') ?? '', ['/json', '+json'], ignoreCase: true);
     }
 
     /**
@@ -36,6 +40,18 @@ trait InteractsWithContentTypes
         $acceptable = $this->getAcceptableContentTypes();
 
         return isset($acceptable[0]) && Str::contains(strtolower($acceptable[0]), ['/json', '+json']);
+    }
+
+    /**
+     * Determine if the current request is asking for Markdown.
+     *
+     * @return bool
+     */
+    public function wantsMarkdown()
+    {
+        $acceptable = $this->getAcceptableContentTypes();
+
+        return isset($acceptable[0]) && str_starts_with(strtolower($acceptable[0]), 'text/markdown');
     }
 
     /**
@@ -68,7 +84,7 @@ trait InteractsWithContentTypes
 
                 $type = strtolower($type);
 
-                if ($this->matchesType($accept, $type) || $accept === strtok($type, '/').'/*') {
+                if (self::matchesType($accept, $type) || $accept === strtok($type, '/').'/*') {
                     return true;
                 }
             }
@@ -109,7 +125,7 @@ trait InteractsWithContentTypes
 
                 $type = strtolower($type);
 
-                if ($this->matchesType($type, $accept) || $accept === strtok($type, '/').'/*') {
+                if (self::matchesType($type, $accept) || $accept === strtok($type, '/').'/*') {
                     return $contentType;
                 }
             }
@@ -138,6 +154,16 @@ trait InteractsWithContentTypes
     public function acceptsJson()
     {
         return $this->accepts('application/json');
+    }
+
+    /**
+     * Determines whether a request accepts Markdown.
+     *
+     * @return bool
+     */
+    public function acceptsMarkdown()
+    {
+        return $this->accepts('text/markdown');
     }
 
     /**

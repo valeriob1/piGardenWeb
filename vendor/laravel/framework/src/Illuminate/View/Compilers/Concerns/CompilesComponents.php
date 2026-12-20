@@ -7,6 +7,9 @@ use Illuminate\Support\Str;
 use Illuminate\View\AnonymousComponent;
 use Illuminate\View\ComponentAttributeBag;
 
+use function is_object;
+use function is_string;
+
 trait CompilesComponents
 {
     /**
@@ -25,8 +28,8 @@ trait CompilesComponents
     protected function compileComponent($expression)
     {
         [$component, $alias, $data] = str_contains($expression, ',')
-                    ? array_map('trim', explode(',', trim($expression, '()'), 3)) + ['', '', '']
-                    : [trim($expression, '()'), '', ''];
+            ? array_map(trim(...), explode(',', trim($expression, '()'), 3)) + ['', '', '']
+            : [trim($expression, '()'), '', ''];
 
         $component = trim($component, '\'"');
 
@@ -44,7 +47,6 @@ trait CompilesComponents
     /**
      * Get a new component hash for a component name.
      *
-     * @param  string  $component
      * @return string
      */
     public static function newComponentHash(string $component)
@@ -57,10 +59,6 @@ trait CompilesComponents
     /**
      * Compile a class component opening.
      *
-     * @param  string  $component
-     * @param  string  $alias
-     * @param  string  $data
-     * @param  string  $hash
      * @return string
      */
     public static function compileClassComponentOpening(string $component, string $alias, string $data, string $hash)
@@ -185,7 +183,7 @@ foreach (\$attributes->all() as \$__key => \$__value) {
     if (array_key_exists(\$__key, \$__defined_vars)) unset(\$\$__key);
 }
 
-unset(\$__defined_vars); ?>";
+unset(\$__defined_vars, \$__key, \$__value); ?>";
     }
 
     /**
@@ -215,8 +213,8 @@ unset(\$__defined_vars); ?>";
         }
 
         return is_string($value) ||
-               (is_object($value) && ! $value instanceof ComponentAttributeBag && method_exists($value, '__toString'))
-                        ? e($value)
-                        : $value;
+            (is_object($value) && ! $value instanceof ComponentAttributeBag && method_exists($value, '__toString'))
+                ? e($value)
+                : $value;
     }
 }

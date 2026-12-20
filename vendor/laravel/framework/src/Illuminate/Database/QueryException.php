@@ -2,26 +2,15 @@
 
 namespace Illuminate\Database;
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PDOException;
 use Throwable;
 
+use function is_array;
+
 class QueryException extends PDOException
 {
-    /**
-     * The database connection name.
-     *
-     * @var string
-     */
-    public $connectionName;
-
-    /**
-     * The SQL for the query.
-     *
-     * @var string
-     */
-    protected $sql;
-
     /**
      * The bindings for the query.
      *
@@ -30,23 +19,35 @@ class QueryException extends PDOException
     protected $bindings;
 
     /**
+     * The connection details for the query (host, port, database, etc.).
+     *
+     * @var array
+     */
+    protected $connectionDetails = [];
+
+    /**
      * Create a new query exception instance.
      *
-     * @param  string  $connectionName
-     * @param  string  $sql
-     * @param  array  $bindings
-     * @param  \Throwable  $previous
-     * @return void
+     * @param  string  $connectionName  The database connection name.
+     * @param  string  $sql  The SQL for the query.
+     * @param  null|'read'|'write'|'direct'  $readWriteType  The PDO read / write type for the executed query.
+     * @param  bool  $maskBindings
      */
-    public function __construct($connectionName, $sql, array $bindings, Throwable $previous)
-    {
+    public function __construct(
+        public $connectionName,
+        protected $sql,
+        array $bindings,
+        Throwable $previous,
+        array $connectionDetails = [],
+        public $readWriteType = null,
+        $maskBindings = false,
+    ) {
         parent::__construct('', 0, $previous);
 
-        $this->connectionName = $connectionName;
-        $this->sql = $sql;
         $this->bindings = $bindings;
+        $this->connectionDetails = $connectionDetails;
         $this->code = $previous->getCode();
-        $this->message = $this->formatMessage($connectionName, $sql, $bindings, $previous);
+        $this->message = $this->formatMessage($connectionName, $sql, $bindings, $previous, $maskBindings);
 
         if ($previous instanceof PDOException) {
             $this->errorInfo = $previous->errorInfo;
@@ -59,12 +60,47 @@ class QueryException extends PDOException
      * @param  string  $connectionName
      * @param  string  $sql
      * @param  array  $bindings
-     * @param  \Throwable  $previous
+     * @param  bool  $maskBindings
      * @return string
      */
-    protected function formatMessage($connectionName, $sql, $bindings, Throwable $previous)
+    protected function formatMessage($connectionName, $sql, $bindings, Throwable $previous, $maskBindings = false)
     {
-        return $previous->getMessage().' (Connection: '.$connectionName.', SQL: '.Str::replaceArray('?', $bindings, $sql).')';
+        $details = $this->formatConnectionDetails();
+
+        $sql = $maskBindings ? $sql : Str::replaceArray('?', $bindings, $sql);
+
+        return $previous->getMessage().' (Connection: '.$connectionName.$details.', SQL: '.$sql.')';
+    }
+
+    /**
+     * Format the connection details for the error message.
+     *
+     * @return string
+     */
+    protected function formatConnectionDetails()
+    {
+        if (empty($this->connectionDetails)) {
+            return '';
+        }
+
+        $driver = $this->connectionDetails['driver'] ?? '';
+
+        $segments = [];
+
+        if ($driver !== 'sqlite') {
+            if (! empty($this->connectionDetails['unix_socket'])) {
+                $segments[] = 'Socket: '.$this->connectionDetails['unix_socket'];
+            } else {
+                $host = $this->connectionDetails['host'] ?? '';
+
+                $segments[] = 'Host: '.(is_array($host) ? implode(', ', $host) : $host);
+                $segments[] = 'Port: '.($this->connectionDetails['port'] ?? '');
+            }
+        }
+
+        $segments[] = 'Database: '.($this->connectionDetails['database'] ?? '');
+
+        return ', '.implode(', ', $segments);
     }
 
     /**
@@ -88,6 +124,16 @@ class QueryException extends PDOException
     }
 
     /**
+     * Get the raw SQL representation of the query with embedded bindings.
+     */
+    public function getRawSql(): string
+    {
+        return DB::connection($this->getConnectionName())
+            ->getQueryGrammar()
+            ->substituteBindingsIntoRawSql($this->getSql(), $this->getBindings());
+    }
+
+    /**
      * Get the bindings for the query.
      *
      * @return array
@@ -95,5 +141,15 @@ class QueryException extends PDOException
     public function getBindings()
     {
         return $this->bindings;
+    }
+
+    /**
+     * Get information about the connection such as host, port, database, etc.
+     *
+     * @return array
+     */
+    public function getConnectionDetails()
+    {
+        return $this->connectionDetails;
     }
 }

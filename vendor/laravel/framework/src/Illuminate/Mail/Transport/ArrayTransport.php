@@ -20,8 +20,6 @@ class ArrayTransport implements Stringable, TransportInterface
 
     /**
      * Create a new array transport instance.
-     *
-     * @return void
      */
     public function __construct()
     {
@@ -58,8 +56,6 @@ class ArrayTransport implements Stringable, TransportInterface
 
     /**
      * Get the string representation of the transport.
-     *
-     * @return string
      */
     public function __toString(): string
     {

@@ -4,13 +4,14 @@ namespace Illuminate\Support\Defer;
 
 use Illuminate\Support\Str;
 
+use function call_user_func;
+
 class DeferredCallback
 {
     /**
      * Create a new deferred callback instance.
      *
      * @param  callable  $callback
-     * @return void
      */
     public function __construct(public $callback, public ?string $name = null, public bool $always = false)
     {
@@ -20,10 +21,9 @@ class DeferredCallback
     /**
      * Specify the name of the deferred callback so it can be cancelled later.
      *
-     * @param  string  $name
      * @return $this
      */
-    public function name(string $name): self
+    public function name(string $name): static
     {
         $this->name = $name;
 
@@ -33,10 +33,9 @@ class DeferredCallback
     /**
      * Indicate that the deferred callback should run even on unsuccessful requests and jobs.
      *
-     * @param  bool  $always
      * @return $this
      */
-    public function always(bool $always = true): self
+    public function always(bool $always = true): static
     {
         $this->always = $always;
 
@@ -45,8 +44,6 @@ class DeferredCallback
 
     /**
      * Invoke the deferred callback.
-     *
-     * @return void
      */
     public function __invoke(): void
     {

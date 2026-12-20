@@ -38,13 +38,13 @@ class ServeFile
 
             return tap(
                 Storage::disk($this->disk)->serve($request, $path, headers: $headers),
-                function ($response) use ($headers) {
+                function ($response) use ($headers): void {
                     if (! $response->headers->has('Content-Security-Policy')) {
                         $response->headers->replace($headers);
                     }
                 }
             );
-        } catch (PathTraversalDetected $e) {
+        } catch (PathTraversalDetected) {
             abort(404);
         }
     }
@@ -54,7 +54,9 @@ class ServeFile
      */
     protected function hasValidSignature(Request $request): bool
     {
-        return ($this->config['visibility'] ?? 'private') === 'public' ||
-               $request->hasValidRelativeSignature();
+        return ! filter_var($request->query('upload', false), FILTER_VALIDATE_BOOLEAN) && (
+            ($this->config['visibility'] ?? 'private') === 'public' ||
+            $request->hasValidRelativeSignature()
+        );
     }
 }

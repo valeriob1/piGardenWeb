@@ -9,6 +9,9 @@ use Symfony\Component\VarDumper\Cloner\VarCloner;
 use Symfony\Component\VarDumper\Dumper\HtmlDumper as BaseHtmlDumper;
 use Symfony\Component\VarDumper\VarDumper;
 
+use function is_null;
+use function sprintf;
+
 class HtmlDumper extends BaseHtmlDumper
 {
     use ResolvesDumpSource;
@@ -53,7 +56,6 @@ class HtmlDumper extends BaseHtmlDumper
      *
      * @param  string  $basePath
      * @param  string  $compiledViewPath
-     * @return void
      */
     public function __construct($basePath, $compiledViewPath)
     {
@@ -82,7 +84,6 @@ class HtmlDumper extends BaseHtmlDumper
     /**
      * Dump a variable with its source file / line.
      *
-     * @param  \Symfony\Component\VarDumper\Cloner\Data  $data
      * @return void
      */
     public function dumpWithSource(Data $data)

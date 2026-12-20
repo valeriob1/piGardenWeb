@@ -9,6 +9,9 @@ use Pusher\ApiErrorException;
 use Pusher\Pusher;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
+use function is_string;
+use function sprintf;
+
 class PusherBroadcaster extends Broadcaster
 {
     use UsePusherChannelConventions;
@@ -21,14 +24,19 @@ class PusherBroadcaster extends Broadcaster
     protected $pusher;
 
     /**
-     * Create a new broadcaster instance.
+     * Indicates if JSONP callbacks are allowed on authorization.
      *
-     * @param  \Pusher\Pusher  $pusher
-     * @return void
+     * @var bool
      */
-    public function __construct(Pusher $pusher)
+    protected $allowJsonp = false;
+
+    /**
+     * Create a new broadcaster instance.
+     */
+    public function __construct(Pusher $pusher, bool $allowJsonp = false)
     {
         $this->pusher = $pusher;
+        $this->allowJsonp = $allowJsonp;
     }
 
     /**
@@ -74,6 +82,10 @@ class PusherBroadcaster extends Broadcaster
      */
     public function auth($request)
     {
+        if (! is_string($request->channel_name)) {
+            throw new AccessDeniedHttpException;
+        }
+
         $channelName = $this->normalizeChannelName($request->channel_name);
 
         if (empty($request->channel_name) ||
@@ -110,8 +122,8 @@ class PusherBroadcaster extends Broadcaster
         $user = $this->retrieveUser($request, $channelName);
 
         $broadcastIdentifier = method_exists($user, 'getAuthIdentifierForBroadcasting')
-                        ? $user->getAuthIdentifierForBroadcasting()
-                        : $user->getAuthIdentifier();
+            ? $user->getAuthIdentifierForBroadcasting()
+            : $user->getAuthIdentifier();
 
         return $this->decodePusherResponse(
             $request,
@@ -126,11 +138,11 @@ class PusherBroadcaster extends Broadcaster
      *
      * @param  \Illuminate\Http\Request  $request
      * @param  mixed  $response
-     * @return array
+     * @return array|\Illuminate\Http\JsonResponse
      */
     protected function decodePusherResponse($request, $response)
     {
-        if (! $request->input('callback', false)) {
+        if (! $request->input('callback', false) || ! $this->allowJsonp) {
             return json_decode($response, true);
         }
 
@@ -141,9 +153,7 @@ class PusherBroadcaster extends Broadcaster
     /**
      * Broadcast the given event.
      *
-     * @param  array  $channels
      * @param  string  $event
-     * @param  array  $payload
      * @return void
      *
      * @throws \Illuminate\Broadcasting\BroadcastException
@@ -154,11 +164,16 @@ class PusherBroadcaster extends Broadcaster
 
         $parameters = $socket !== null ? ['socket_id' => $socket] : [];
 
-        $channels = new Collection($this->formatChannels($channels));
+        [$encryptedChannels, $channels] = (new Collection($this->formatChannels($channels)))
+            ->partition(fn ($channel) => str_starts_with($channel, 'private-encrypted-'));
 
         try {
-            $channels->chunk(100)->each(function ($channels) use ($event, $payload, $parameters) {
-                $this->pusher->trigger($channels->toArray(), $event, $payload, $parameters);
+            $channels->chunk(100)->each(function ($channels) use ($event, $payload, $parameters): void {
+                $this->pusher->trigger($channels->values()->all(), $event, $payload, $parameters);
+            });
+
+            $encryptedChannels->each(function ($channel) use ($event, $payload, $parameters): void {
+                $this->pusher->trigger([$channel], $event, $payload, $parameters);
             });
         } catch (ApiErrorException $e) {
             throw new BroadcastException(

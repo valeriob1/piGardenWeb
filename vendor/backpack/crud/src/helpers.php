@@ -2,7 +2,9 @@
 
 use Backpack\Basset\Facades\Basset;
 use Creativeorange\Gravatar\Facades\Gravatar;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 if (! function_exists('backpack_url')) {
@@ -64,6 +66,34 @@ if (! function_exists('backpack_safe_redirect_url')) {
         }
 
         return $fallback;
+    }
+}
+
+if (! function_exists('backpack_safe_link_url')) {
+    /**
+     * Return the given URL when it can be safely used as a link (href), or null otherwise.
+     * Relative URLs and URLs using the http, https, ftp, mailto or tel schemes are allowed.
+     *
+     * @param  mixed  $url
+     * @return string|null
+     */
+    function backpack_safe_link_url($url)
+    {
+        if (! is_string($url) && ! $url instanceof Stringable) {
+            return null;
+        }
+
+        $url = (string) $url;
+
+        // browsers ignore control chars and whitespace around/inside the scheme (eg. " java\tscript:")
+        $normalizedUrl = preg_replace('/[\x00-\x20\x7F]/', '', $url);
+
+        if (preg_match('/^([a-z][a-z0-9+.\-]*):/i', $normalizedUrl, $matches) &&
+            ! in_array(strtolower($matches[1]), ['http', 'https', 'ftp', 'mailto', 'tel'], true)) {
+            return null;
+        }
+
+        return $url;
     }
 }
 
@@ -170,14 +200,28 @@ if (! function_exists('backpack_users_have_email')) {
     /**
      * Check if the email column is present on the user table.
      *
-     * @return string
+     * The result is memoized per connection+table+column for the current request.
+     * backpack_avatar_url() calls this for every avatar it renders, so without
+     * the cache a list of N users ran N identical information_schema queries.
+     *
+     * once() is used instead of a static variable so the result does not outlive
+     * the request in long-lived processes (Octane, queue workers): Octane and the
+     * Laravel test lifecycle both flush it, so tenant switches and migrations
+     * that add the column are picked up.
+     *
+     * @return bool
      */
     function backpack_users_have_email()
     {
         $user_model_fqn = config('backpack.base.user_model_fqn');
         $user = new $user_model_fqn();
 
-        return \Schema::hasColumn($user->getTable(), config('backpack.base.email_column') ?? 'email');
+        $connection = $user->getConnectionName();
+        $table = $user->getTable();
+        $column = config('backpack.base.email_column') ?? 'email';
+
+        // the variables captured by the closure are part of the once() cache key
+        return once(fn () => Schema::connection($connection)->hasColumn($table, $column));
     }
 }
 
@@ -243,7 +287,7 @@ if (! function_exists('backpack_auth')) {
      */
     function backpack_auth()
     {
-        return \Auth::guard(backpack_guard_name());
+        return Auth::guard(backpack_guard_name());
     }
 }
 
@@ -390,6 +434,8 @@ if (! function_exists('old_empty_or_null')) {
      * - the second parameter, if there is no old value for that key, but it was empty string or null;
      * - null, if there is no old value at all for that key;
      *
+     * This version is form-aware to prevent old values from bleeding across multiple forms.
+     *
      * @param  string  $key
      * @param  array|string  $empty_value
      * @return mixed
@@ -399,10 +445,25 @@ if (! function_exists('old_empty_or_null')) {
         $key = square_brackets_to_dots($key);
         $old_inputs = session()->getOldInput();
 
+        // Check if we have a form ID in the old inputs to determine if this is form-specific
+        $submittedFormId = data_get($old_inputs, '_form_id');
+
+        if ($submittedFormId) {
+            // Check if we're currently rendering a DataForm with a specific ID
+            // Use Laravel's service container to get the current form context
+            $currentFormId = app()->bound('backpack.current_form_id') ? app('backpack.current_form_id') : null;
+
+            // If we can determine the current form ID and it doesn't match the submitted form ID,
+            // don't return old values to prevent bleeding across forms
+            if ($currentFormId && $currentFormId !== $submittedFormId) {
+                return null;
+            }
+        }
+
         // if the input name is present in the old inputs we need to return earlier and not in a coalescing chain
         // otherwise `null` aka empty will not pass the condition and the field value would be returned.
-        if (\Arr::has($old_inputs, $key)) {
-            return \Arr::get($old_inputs, $key) ?? $empty_value;
+        if (\Illuminate\Support\Arr::has($old_inputs, $key)) {
+            return \Illuminate\Support\Arr::get($old_inputs, $key) ?? $empty_value;
         }
 
         return null;

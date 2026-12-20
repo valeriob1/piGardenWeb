@@ -31,6 +31,9 @@ class FileNameGenerator implements FileNameGeneratorInterface
     {
         if (is_a($file, UploadedFile::class, true)) {
             $ext = $file->extension();
+        } elseif (Str::startsWith($file, 'data:')) {
+            preg_match('#^data:([^;]+);#', $file, $m);
+            $ext = Str::after($m[1] ?? '', '/');
         } else {
             $mime = mime_content_type($file);
             $ext = $mime !== false ? Str::after($mime, '/') : '';

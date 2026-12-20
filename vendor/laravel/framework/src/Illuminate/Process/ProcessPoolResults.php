@@ -3,9 +3,12 @@
 namespace Illuminate\Process;
 
 use ArrayAccess;
+use ArrayIterator;
 use Illuminate\Support\Collection;
+use IteratorAggregate;
+use Traversable;
 
-class ProcessPoolResults implements ArrayAccess
+class ProcessPoolResults implements ArrayAccess, IteratorAggregate
 {
     /**
      * The results of the processes.
@@ -16,9 +19,6 @@ class ProcessPoolResults implements ArrayAccess
 
     /**
      * Create a new process pool result set.
-     *
-     * @param  array  $results
-     * @return void
      */
     public function __construct(array $results)
     {
@@ -59,7 +59,6 @@ class ProcessPoolResults implements ArrayAccess
      * Determine if the given array offset exists.
      *
      * @param  int  $offset
-     * @return bool
      */
     public function offsetExists($offset): bool
     {
@@ -70,7 +69,6 @@ class ProcessPoolResults implements ArrayAccess
      * Get the result at the given offset.
      *
      * @param  int  $offset
-     * @return mixed
      */
     public function offsetGet($offset): mixed
     {
@@ -82,7 +80,6 @@ class ProcessPoolResults implements ArrayAccess
      *
      * @param  int  $offset
      * @param  mixed  $value
-     * @return void
      */
     public function offsetSet($offset, $value): void
     {
@@ -93,10 +90,19 @@ class ProcessPoolResults implements ArrayAccess
      * Unset the result at the given offset.
      *
      * @param  int  $offset
-     * @return void
      */
     public function offsetUnset($offset): void
     {
         unset($this->results[$offset]);
+    }
+
+    /**
+     * Get an iterator for the results.
+     *
+     * @return \ArrayIterator
+     */
+    public function getIterator(): Traversable
+    {
+        return new ArrayIterator($this->results);
     }
 }

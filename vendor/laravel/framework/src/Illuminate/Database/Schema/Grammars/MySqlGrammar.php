@@ -2,13 +2,18 @@
 
 namespace Illuminate\Database\Schema\Grammars;
 
-use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Expression;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\Schema\ColumnDefinition;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Fluent;
+use Illuminate\Support\Stringable;
 use RuntimeException;
+
+use function in_array;
+use function is_array;
+use function is_null;
+use function sprintf;
 
 class MySqlGrammar extends Grammar
 {
@@ -40,56 +45,48 @@ class MySqlGrammar extends Grammar
      * Compile a create database command.
      *
      * @param  string  $name
-     * @param  \Illuminate\Database\Connection  $connection
      * @return string
      */
-    public function compileCreateDatabase($name, $connection)
+    public function compileCreateDatabase($name)
     {
-        $charset = $connection->getConfig('charset');
-        $collation = $connection->getConfig('collation');
+        $sql = parent::compileCreateDatabase($name);
 
-        if (! $charset || ! $collation) {
-            return sprintf(
-                'create database %s',
-                $this->wrapValue($name),
-            );
+        if ($charset = $this->connection->getConfig('charset')) {
+            $sql .= sprintf(' default character set %s', $this->wrapValue($charset));
         }
 
-        return sprintf(
-            'create database %s default character set %s default collate %s',
-            $this->wrapValue($name),
-            $this->wrapValue($charset),
-            $this->wrapValue($collation),
-        );
+        if ($collation = $this->connection->getConfig('collation')) {
+            $sql .= sprintf(' default collate %s', $this->wrapValue($collation));
+        }
+
+        return $sql;
     }
 
     /**
-     * Compile a drop database if exists command.
+     * Compile the query to determine the schemas.
      *
-     * @param  string  $name
      * @return string
      */
-    public function compileDropDatabaseIfExists($name)
+    public function compileSchemas()
     {
-        return sprintf(
-            'drop database if exists %s',
-            $this->wrapValue($name)
-        );
+        return 'select schema_name as name, schema_name = schema() as `default` from information_schema.schemata where '
+            .$this->compileSchemaWhereClause(null, 'schema_name')
+            .' order by schema_name';
     }
 
     /**
      * Compile the query to determine if the given table exists.
      *
-     * @param  string  $database
+     * @param  string|null  $schema
      * @param  string  $table
      * @return string
      */
-    public function compileTableExists($database, $table)
+    public function compileTableExists($schema, $table)
     {
         return sprintf(
             'select exists (select 1 from information_schema.tables where '
             ."table_schema = %s and table_name = %s and table_type in ('BASE TABLE', 'SYSTEM VERSIONED')) as `exists`",
-            $this->quoteString($database),
+            $schema ? $this->quoteString($schema) : 'schema()',
             $this->quoteString($table)
         );
     }
@@ -97,44 +94,59 @@ class MySqlGrammar extends Grammar
     /**
      * Compile the query to determine the tables.
      *
-     * @param  string  $database
+     * @param  string|string[]|null  $schema
      * @return string
      */
-    public function compileTables($database)
+    public function compileTables($schema)
     {
         return sprintf(
-            'select table_name as `name`, (data_length + index_length) as `size`, '
+            'select table_name as `name`, table_schema as `schema`, (data_length + index_length) as `size`, '
             .'table_comment as `comment`, engine as `engine`, table_collation as `collation` '
-            ."from information_schema.tables where table_schema = %s and table_type in ('BASE TABLE', 'SYSTEM VERSIONED') "
-            .'order by table_name',
-            $this->quoteString($database)
+            ."from information_schema.tables where table_type in ('BASE TABLE', 'SYSTEM VERSIONED') and "
+            .$this->compileSchemaWhereClause($schema, 'table_schema')
+            .' order by table_schema, table_name',
+            $this->quoteString($schema)
         );
     }
 
     /**
      * Compile the query to determine the views.
      *
-     * @param  string  $database
+     * @param  string|string[]|null  $schema
      * @return string
      */
-    public function compileViews($database)
+    public function compileViews($schema)
     {
-        return sprintf(
-            'select table_name as `name`, view_definition as `definition` '
-            .'from information_schema.views where table_schema = %s '
-            .'order by table_name',
-            $this->quoteString($database)
-        );
+        return 'select table_name as `name`, table_schema as `schema`, view_definition as `definition` '
+            .'from information_schema.views where '
+            .$this->compileSchemaWhereClause($schema, 'table_schema')
+            .' order by table_schema, table_name';
+    }
+
+    /**
+     * Compile the query to compare the schema.
+     *
+     * @param  string|string[]|null  $schema
+     * @param  string  $column
+     * @return string
+     */
+    protected function compileSchemaWhereClause($schema, $column)
+    {
+        return $column.(match (true) {
+            ! empty($schema) && is_array($schema) => ' in ('.$this->quoteString($schema).')',
+            ! empty($schema) => ' = '.$this->quoteString($schema),
+            default => " not in ('information_schema', 'mysql', 'ndbinfo', 'performance_schema', 'sys')",
+        });
     }
 
     /**
      * Compile the query to determine the columns.
      *
-     * @param  string  $database
+     * @param  string|null  $schema
      * @param  string  $table
      * @return string
      */
-    public function compileColumns($database, $table)
+    public function compileColumns($schema, $table)
     {
         return sprintf(
             'select column_name as `name`, data_type as `type_name`, column_type as `type`, '
@@ -143,7 +155,7 @@ class MySqlGrammar extends Grammar
             .'generation_expression as `expression`, extra as `extra` '
             .'from information_schema.columns where table_schema = %s and table_name = %s '
             .'order by ordinal_position asc',
-            $this->quoteString($database),
+            $schema ? $this->quoteString($schema) : 'schema()',
             $this->quoteString($table)
         );
     }
@@ -151,18 +163,18 @@ class MySqlGrammar extends Grammar
     /**
      * Compile the query to determine the indexes.
      *
-     * @param  string  $database
+     * @param  string|null  $schema
      * @param  string  $table
      * @return string
      */
-    public function compileIndexes($database, $table)
+    public function compileIndexes($schema, $table)
     {
         return sprintf(
             'select index_name as `name`, group_concat(column_name order by seq_in_index) as `columns`, '
             .'index_type as `type`, not non_unique as `unique` '
             .'from information_schema.statistics where table_schema = %s and table_name = %s '
             .'group by index_name, index_type, non_unique',
-            $this->quoteString($database),
+            $schema ? $this->quoteString($schema) : 'schema()',
             $this->quoteString($table)
         );
     }
@@ -170,12 +182,15 @@ class MySqlGrammar extends Grammar
     /**
      * Compile the query to determine the foreign keys.
      *
-     * @param  string  $database
+     * @param  string|null  $schema
      * @param  string  $table
      * @return string
      */
-    public function compileForeignKeys($database, $table)
+    public function compileForeignKeys($schema, $table)
     {
+        $schema = $schema ? $this->quoteString($schema) : 'schema()';
+        $table = $this->quoteString($table);
+
         return sprintf(
             'select kc.constraint_name as `name`, '
             .'group_concat(kc.column_name order by kc.ordinal_position) as `columns`, '
@@ -187,37 +202,37 @@ class MySqlGrammar extends Grammar
             .'from information_schema.key_column_usage kc join information_schema.referential_constraints rc '
             .'on kc.constraint_schema = rc.constraint_schema and kc.constraint_name = rc.constraint_name '
             .'where kc.table_schema = %s and kc.table_name = %s and kc.referenced_table_name is not null '
+            .'and rc.constraint_schema = %s and rc.table_name = %s '
             .'group by kc.constraint_name, kc.referenced_table_schema, kc.referenced_table_name, rc.update_rule, rc.delete_rule',
-            $this->quoteString($database),
-            $this->quoteString($table)
+            $schema,
+            $table,
+            $schema,
+            $table
         );
     }
 
     /**
      * Compile a create table command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
-     * @param  \Illuminate\Database\Connection  $connection
      * @return string
      */
-    public function compileCreate(Blueprint $blueprint, Fluent $command, Connection $connection)
+    public function compileCreate(Blueprint $blueprint, Fluent $command)
     {
         $sql = $this->compileCreateTable(
-            $blueprint, $command, $connection
+            $blueprint, $command
         );
 
         // Once we have the primary SQL, we can add the encoding option to the SQL for
         // the table.  Then, we can check if a storage engine has been supplied for
         // the table. If so, we will add the engine declaration to the SQL query.
         $sql = $this->compileCreateEncoding(
-            $sql, $connection, $blueprint
+            $sql, $blueprint
         );
 
         // Finally, we will append the engine configuration onto this SQL statement as
         // the final thing we do before returning this finished SQL. Once this gets
         // added the query will be ready to execute against the real connections.
-        return $this->compileCreateEngine($sql, $connection, $blueprint);
+        return $this->compileCreateEngine($sql, $blueprint);
     }
 
     /**
@@ -225,10 +240,9 @@ class MySqlGrammar extends Grammar
      *
      * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
      * @param  \Illuminate\Support\Fluent  $command
-     * @param  \Illuminate\Database\Connection  $connection
      * @return string
      */
-    protected function compileCreateTable($blueprint, $command, $connection)
+    protected function compileCreateTable($blueprint, $command)
     {
         $tableStructure = $this->getColumns($blueprint);
 
@@ -253,18 +267,16 @@ class MySqlGrammar extends Grammar
      * Append the character set specifications to a command.
      *
      * @param  string  $sql
-     * @param  \Illuminate\Database\Connection  $connection
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
      * @return string
      */
-    protected function compileCreateEncoding($sql, Connection $connection, Blueprint $blueprint)
+    protected function compileCreateEncoding($sql, Blueprint $blueprint)
     {
         // First we will set the character set if one has been set on either the create
         // blueprint itself or on the root configuration for the connection that the
         // table is being created on. We will add these to the create table query.
         if (isset($blueprint->charset)) {
             $sql .= ' default character set '.$blueprint->charset;
-        } elseif (! is_null($charset = $connection->getConfig('charset'))) {
+        } elseif (! is_null($charset = $this->connection->getConfig('charset'))) {
             $sql .= ' default character set '.$charset;
         }
 
@@ -273,7 +285,7 @@ class MySqlGrammar extends Grammar
         // connection that the query is targeting. We'll add it to this SQL query.
         if (isset($blueprint->collation)) {
             $sql .= " collate '{$blueprint->collation}'";
-        } elseif (! is_null($collation = $connection->getConfig('collation'))) {
+        } elseif (! is_null($collation = $this->connection->getConfig('collation'))) {
             $sql .= " collate '{$collation}'";
         }
 
@@ -284,15 +296,13 @@ class MySqlGrammar extends Grammar
      * Append the engine specifications to a command.
      *
      * @param  string  $sql
-     * @param  \Illuminate\Database\Connection  $connection
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
      * @return string
      */
-    protected function compileCreateEngine($sql, Connection $connection, Blueprint $blueprint)
+    protected function compileCreateEngine($sql, Blueprint $blueprint)
     {
         if (isset($blueprint->engine)) {
             return $sql.' engine = '.$blueprint->engine;
-        } elseif (! is_null($engine = $connection->getConfig('engine'))) {
+        } elseif (! is_null($engine = $this->connection->getConfig('engine'))) {
             return $sql.' engine = '.$engine;
         }
 
@@ -302,23 +312,21 @@ class MySqlGrammar extends Grammar
     /**
      * Compile an add column command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileAdd(Blueprint $blueprint, Fluent $command)
     {
-        return sprintf('alter table %s add %s',
+        return sprintf('alter table %s add %s%s%s',
             $this->wrapTable($blueprint),
-            $this->getColumn($blueprint, $command->column)
+            $this->getColumn($blueprint, $command->column),
+            $command->column->instant ? ', algorithm=instant' : '',
+            $command->column->lock ? ', lock='.$command->column->lock : ''
         );
     }
 
     /**
      * Compile the auto-incrementing column starting values.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileAutoIncrementStartingValues(Blueprint $blueprint, Fluent $command)
@@ -329,37 +337,28 @@ class MySqlGrammar extends Grammar
         }
     }
 
-    /**
-     * Compile a rename column command.
-     *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
-     * @param  \Illuminate\Database\Connection  $connection
-     * @return array|string
-     */
-    public function compileRenameColumn(Blueprint $blueprint, Fluent $command, Connection $connection)
+    /** @inheritDoc */
+    public function compileRenameColumn(Blueprint $blueprint, Fluent $command)
     {
-        $version = $connection->getServerVersion();
+        $isMaria = $this->connection->isMaria();
+        $version = $this->connection->getServerVersion();
 
-        if (($connection->isMaria() && version_compare($version, '10.5.2', '<')) ||
-            (! $connection->isMaria() && version_compare($version, '8.0.3', '<'))) {
-            return $this->compileLegacyRenameColumn($blueprint, $command, $connection);
+        if (($isMaria && version_compare($version, '10.5.2', '<')) ||
+            (! $isMaria && version_compare($version, '8.0.3', '<'))) {
+            return $this->compileLegacyRenameColumn($blueprint, $command);
         }
 
-        return parent::compileRenameColumn($blueprint, $command, $connection);
+        return parent::compileRenameColumn($blueprint, $command);
     }
 
     /**
      * Compile a rename column command for legacy versions of MySQL.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
-     * @param  \Illuminate\Database\Connection  $connection
      * @return string
      */
-    protected function compileLegacyRenameColumn(Blueprint $blueprint, Fluent $command, Connection $connection)
+    protected function compileLegacyRenameColumn(Blueprint $blueprint, Fluent $command)
     {
-        $column = (new Collection($connection->getSchemaBuilder()->getColumns($blueprint->getTable())))
+        $column = (new Collection($this->connection->getSchemaBuilder()->getColumns($blueprint->getTable())))
             ->firstWhere('name', $command->from);
 
         $modifiers = $this->addModifiers($column['type'], $blueprint, new ColumnDefinition([
@@ -380,9 +379,11 @@ class MySqlGrammar extends Grammar
             'collation' => $column['collation'],
             'comment' => $column['comment'],
             'virtualAs' => ! is_null($column['generation']) && $column['generation']['type'] === 'virtual'
-                ? $column['generation']['expression'] : null,
+                ? $column['generation']['expression']
+                : null,
             'storedAs' => ! is_null($column['generation']) && $column['generation']['type'] === 'stored'
-                ? $column['generation']['expression'] : null,
+                ? $column['generation']['expression']
+                : null,
         ]));
 
         return sprintf('alter table %s change %s %s %s',
@@ -393,17 +394,8 @@ class MySqlGrammar extends Grammar
         );
     }
 
-    /**
-     * Compile a change column command into a series of SQL statements.
-     *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
-     * @param  \Illuminate\Database\Connection  $connection
-     * @return array|string
-     *
-     * @throws \RuntimeException
-     */
-    public function compileChange(Blueprint $blueprint, Fluent $command, Connection $connection)
+    /** @inheritDoc */
+    public function compileChange(Blueprint $blueprint, Fluent $command)
     {
         $column = $command->column;
 
@@ -415,30 +407,38 @@ class MySqlGrammar extends Grammar
             $this->getType($column)
         );
 
-        return $this->addModifiers($sql, $blueprint, $column);
+        $sql = $this->addModifiers($sql, $blueprint, $column);
+
+        if ($column->instant) {
+            $sql .= ', algorithm=instant';
+        }
+
+        if ($column->lock) {
+            $sql .= ', lock='.$column->lock;
+        }
+
+        return $sql;
     }
 
     /**
      * Compile a primary key command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compilePrimary(Blueprint $blueprint, Fluent $command)
     {
-        return sprintf('alter table %s add primary key %s(%s)',
+        return sprintf('alter table %s add primary key %s(%s)%s%s',
             $this->wrapTable($blueprint),
             $command->algorithm ? 'using '.$command->algorithm : '',
-            $this->columnize($command->columns)
+            $this->columnize($command->columns),
+            $command->inplace ? ', algorithm=inplace' : '',
+            $command->lock ? ', lock='.$command->lock : ''
         );
     }
 
     /**
      * Compile a unique key command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileUnique(Blueprint $blueprint, Fluent $command)
@@ -449,8 +449,6 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a plain index key command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileIndex(Blueprint $blueprint, Fluent $command)
@@ -461,8 +459,6 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a fulltext index key command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileFullText(Blueprint $blueprint, Fluent $command)
@@ -473,8 +469,6 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a spatial index key command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileSpatialIndex(Blueprint $blueprint, Fluent $command)
@@ -485,27 +479,25 @@ class MySqlGrammar extends Grammar
     /**
      * Compile an index creation command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @param  string  $type
      * @return string
      */
     protected function compileKey(Blueprint $blueprint, Fluent $command, $type)
     {
-        return sprintf('alter table %s add %s %s%s(%s)',
+        return sprintf('alter table %s add %s %s%s(%s)%s%s',
             $this->wrapTable($blueprint),
             $type,
             $this->wrap($command->index),
             $command->algorithm ? ' using '.$command->algorithm : '',
-            $this->columnize($command->columns)
+            $this->columnize($command->columns),
+            $command->inplace ? ', algorithm=inplace' : '',
+            $command->lock ? ', lock='.$command->lock : ''
         );
     }
 
     /**
      * Compile a drop table command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileDrop(Blueprint $blueprint, Fluent $command)
@@ -516,8 +508,6 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a drop table (if exists) command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileDropIfExists(Blueprint $blueprint, Fluent $command)
@@ -528,22 +518,28 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a drop column command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileDropColumn(Blueprint $blueprint, Fluent $command)
     {
         $columns = $this->prefixArray('drop', $this->wrapArray($command->columns));
 
-        return 'alter table '.$this->wrapTable($blueprint).' '.implode(', ', $columns);
+        $sql = 'alter table '.$this->wrapTable($blueprint).' '.implode(', ', $columns);
+
+        if ($command->instant) {
+            $sql .= ', algorithm=instant';
+        }
+
+        if ($command->lock) {
+            $sql .= ', lock='.$command->lock;
+        }
+
+        return $sql;
     }
 
     /**
      * Compile a drop primary key command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileDropPrimary(Blueprint $blueprint, Fluent $command)
@@ -554,8 +550,6 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a drop unique key command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileDropUnique(Blueprint $blueprint, Fluent $command)
@@ -568,8 +562,6 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a drop index command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileDropIndex(Blueprint $blueprint, Fluent $command)
@@ -582,8 +574,6 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a drop fulltext index command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileDropFullText(Blueprint $blueprint, Fluent $command)
@@ -594,8 +584,6 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a drop spatial index command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileDropSpatialIndex(Blueprint $blueprint, Fluent $command)
@@ -604,10 +592,28 @@ class MySqlGrammar extends Grammar
     }
 
     /**
+     * Compile a foreign key command.
+     *
+     * @return string
+     */
+    public function compileForeign(Blueprint $blueprint, Fluent $command)
+    {
+        $sql = parent::compileForeign($blueprint, $command);
+
+        if ($command->inplace) {
+            $sql .= ', algorithm=inplace';
+        }
+
+        if ($command->lock) {
+            $sql .= ', lock='.$command->lock;
+        }
+
+        return $sql;
+    }
+
+    /**
      * Compile a drop foreign key command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileDropForeign(Blueprint $blueprint, Fluent $command)
@@ -620,8 +626,6 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a rename table command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileRename(Blueprint $blueprint, Fluent $command)
@@ -634,8 +638,6 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a rename index command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileRenameIndex(Blueprint $blueprint, Fluent $command)
@@ -650,23 +652,23 @@ class MySqlGrammar extends Grammar
     /**
      * Compile the SQL needed to drop all tables.
      *
-     * @param  array  $tables
+     * @param  array<string>  $tables
      * @return string
      */
     public function compileDropAllTables($tables)
     {
-        return 'drop table '.implode(',', $this->wrapArray($tables));
+        return 'drop table '.implode(', ', $this->escapeNames($tables));
     }
 
     /**
      * Compile the SQL needed to drop all views.
      *
-     * @param  array  $views
+     * @param  array<string>  $views
      * @return string
      */
     public function compileDropAllViews($views)
     {
-        return 'drop view '.implode(',', $this->wrapArray($views));
+        return 'drop view '.implode(', ', $this->escapeNames($views));
     }
 
     /**
@@ -692,8 +694,6 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a table comment command.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $command
      * @return string
      */
     public function compileTableComment(Blueprint $blueprint, Fluent $command)
@@ -705,9 +705,22 @@ class MySqlGrammar extends Grammar
     }
 
     /**
+     * Quote-escape the given tables, views, or types.
+     *
+     * @param  array<string>  $names
+     * @return array<string>
+     */
+    public function escapeNames($names)
+    {
+        return array_map(
+            fn ($name) => (new Stringable($name))->explode('.')->map($this->wrapValue(...))->implode('.'),
+            $names
+        );
+    }
+
+    /**
      * Create the column definition for a char type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeChar(Fluent $column)
@@ -718,7 +731,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a string type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeString(Fluent $column)
@@ -729,7 +741,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a tiny text type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeTinyText(Fluent $column)
@@ -740,7 +751,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a text type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeText(Fluent $column)
@@ -751,7 +761,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a medium text type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeMediumText(Fluent $column)
@@ -762,7 +771,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a long text type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeLongText(Fluent $column)
@@ -773,7 +781,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a big integer type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeBigInteger(Fluent $column)
@@ -784,7 +791,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for an integer type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeInteger(Fluent $column)
@@ -795,7 +801,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a medium integer type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeMediumInteger(Fluent $column)
@@ -806,7 +811,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a tiny integer type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeTinyInteger(Fluent $column)
@@ -817,7 +821,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a small integer type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeSmallInteger(Fluent $column)
@@ -828,7 +831,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a float type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeFloat(Fluent $column)
@@ -843,7 +845,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a double type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeDouble(Fluent $column)
@@ -854,7 +855,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a decimal type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeDecimal(Fluent $column)
@@ -865,7 +865,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a boolean type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeBoolean(Fluent $column)
@@ -876,7 +875,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for an enumeration type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeEnum(Fluent $column)
@@ -887,7 +885,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a set enumeration type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeSet(Fluent $column)
@@ -898,7 +895,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a json type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeJson(Fluent $column)
@@ -909,7 +905,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a jsonb type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeJsonb(Fluent $column)
@@ -920,18 +915,26 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a date type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeDate(Fluent $column)
     {
+        $isMaria = $this->connection->isMaria();
+        $version = $this->connection->getServerVersion();
+
+        if ($isMaria ||
+            (! $isMaria && version_compare($version, '8.0.13', '>='))) {
+            if ($column->useCurrent) {
+                $column->default(new Expression('(CURDATE())'));
+            }
+        }
+
         return 'date';
     }
 
     /**
      * Create the column definition for a date-time type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeDateTime(Fluent $column)
@@ -952,7 +955,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a date-time (with time zone) type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeDateTimeTz(Fluent $column)
@@ -963,7 +965,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a time type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeTime(Fluent $column)
@@ -974,7 +975,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a time (with time zone) type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeTimeTz(Fluent $column)
@@ -985,7 +985,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a timestamp type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeTimestamp(Fluent $column)
@@ -1006,7 +1005,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a timestamp (with time zone) type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeTimestampTz(Fluent $column)
@@ -1017,18 +1015,26 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a year type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeYear(Fluent $column)
     {
+        $isMaria = $this->connection->isMaria();
+        $version = $this->connection->getServerVersion();
+
+        if ($isMaria ||
+            (! $isMaria && version_compare($version, '8.0.13', '>='))) {
+            if ($column->useCurrent) {
+                $column->default(new Expression('(YEAR(CURDATE()))'));
+            }
+        }
+
         return 'year';
     }
 
     /**
      * Create the column definition for a binary type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeBinary(Fluent $column)
@@ -1043,7 +1049,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a uuid type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeUuid(Fluent $column)
@@ -1054,7 +1059,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for an IP address type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeIpAddress(Fluent $column)
@@ -1065,7 +1069,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a MAC address type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeMacAddress(Fluent $column)
@@ -1076,7 +1079,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a spatial Geometry type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeGeometry(Fluent $column)
@@ -1090,7 +1092,7 @@ class MySqlGrammar extends Grammar
         return sprintf('%s%s',
             $subtype ?? 'geometry',
             match (true) {
-                $column->srid && $this->connection?->isMaria() => ' ref_system_id='.$column->srid,
+                $column->srid && $this->connection->isMaria() => ' ref_system_id='.$column->srid,
                 (bool) $column->srid => ' srid '.$column->srid,
                 default => '',
             }
@@ -1100,7 +1102,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a spatial Geography type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeGeography(Fluent $column)
@@ -1111,7 +1112,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a generated, computed column type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return void
      *
      * @throws \RuntimeException
@@ -1124,7 +1124,6 @@ class MySqlGrammar extends Grammar
     /**
      * Create the column definition for a vector type.
      *
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string
      */
     protected function typeVector(Fluent $column)
@@ -1137,8 +1136,6 @@ class MySqlGrammar extends Grammar
     /**
      * Get the SQL for a generated virtual column modifier.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string|null
      */
     protected function modifyVirtualAs(Blueprint $blueprint, Fluent $column)
@@ -1159,8 +1156,6 @@ class MySqlGrammar extends Grammar
     /**
      * Get the SQL for a generated stored column modifier.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string|null
      */
     protected function modifyStoredAs(Blueprint $blueprint, Fluent $column)
@@ -1181,8 +1176,6 @@ class MySqlGrammar extends Grammar
     /**
      * Get the SQL for an unsigned column modifier.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string|null
      */
     protected function modifyUnsigned(Blueprint $blueprint, Fluent $column)
@@ -1195,8 +1188,6 @@ class MySqlGrammar extends Grammar
     /**
      * Get the SQL for a character set column modifier.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string|null
      */
     protected function modifyCharset(Blueprint $blueprint, Fluent $column)
@@ -1209,8 +1200,6 @@ class MySqlGrammar extends Grammar
     /**
      * Get the SQL for a collation column modifier.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string|null
      */
     protected function modifyCollate(Blueprint $blueprint, Fluent $column)
@@ -1223,8 +1212,6 @@ class MySqlGrammar extends Grammar
     /**
      * Get the SQL for a nullable column modifier.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string|null
      */
     protected function modifyNullable(Blueprint $blueprint, Fluent $column)
@@ -1244,8 +1231,6 @@ class MySqlGrammar extends Grammar
     /**
      * Get the SQL for an invisible column modifier.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string|null
      */
     protected function modifyInvisible(Blueprint $blueprint, Fluent $column)
@@ -1258,8 +1243,6 @@ class MySqlGrammar extends Grammar
     /**
      * Get the SQL for a default column modifier.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string|null
      */
     protected function modifyDefault(Blueprint $blueprint, Fluent $column)
@@ -1272,8 +1255,6 @@ class MySqlGrammar extends Grammar
     /**
      * Get the SQL for an "on update" column modifier.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string|null
      */
     protected function modifyOnUpdate(Blueprint $blueprint, Fluent $column)
@@ -1286,8 +1267,6 @@ class MySqlGrammar extends Grammar
     /**
      * Get the SQL for an auto-increment column modifier.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string|null
      */
     protected function modifyIncrement(Blueprint $blueprint, Fluent $column)
@@ -1302,8 +1281,6 @@ class MySqlGrammar extends Grammar
     /**
      * Get the SQL for a "first" column modifier.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string|null
      */
     protected function modifyFirst(Blueprint $blueprint, Fluent $column)
@@ -1316,8 +1293,6 @@ class MySqlGrammar extends Grammar
     /**
      * Get the SQL for an "after" column modifier.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string|null
      */
     protected function modifyAfter(Blueprint $blueprint, Fluent $column)
@@ -1330,8 +1305,6 @@ class MySqlGrammar extends Grammar
     /**
      * Get the SQL for a "comment" column modifier.
      *
-     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
-     * @param  \Illuminate\Support\Fluent  $column
      * @return string|null
      */
     protected function modifyComment(Blueprint $blueprint, Fluent $column)

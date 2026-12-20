@@ -4,7 +4,12 @@ namespace Illuminate\Hashing;
 
 use Error;
 use Illuminate\Contracts\Hashing\Hasher as HasherContract;
+use InvalidArgumentException;
 use RuntimeException;
+
+use function is_int;
+use function is_null;
+use function strlen;
 
 class BcryptHasher extends AbstractHasher implements HasherContract
 {
@@ -23,29 +28,38 @@ class BcryptHasher extends AbstractHasher implements HasherContract
     protected $verifyAlgorithm = false;
 
     /**
-     * Create a new hasher instance.
+     * The maximum allowed length of strings that can be hashed.
      *
-     * @param  array  $options
-     * @return void
+     * @var int|null
+     */
+    protected $limit;
+
+    /**
+     * Create a new hasher instance.
      */
     public function __construct(array $options = [])
     {
         $this->rounds = $options['rounds'] ?? $this->rounds;
         $this->verifyAlgorithm = $options['verify'] ?? $this->verifyAlgorithm;
+        $this->limit = $options['limit'] ?? $this->limit;
     }
 
     /**
      * Hash the given value.
      *
      * @param  string  $value
-     * @param  array  $options
      * @return string
      *
      * @throws \RuntimeException
+     * @throws \InvalidArgumentException
      */
     public function make(#[\SensitiveParameter] $value, array $options = [])
     {
         try {
+            if ($this->limit && strlen($value) > $this->limit) {
+                throw new InvalidArgumentException('Value is too long to hash. Value must be less than '.$this->limit.' bytes.');
+            }
+
             $hash = password_hash($value, PASSWORD_BCRYPT, [
                 'cost' => $this->cost($options),
             ]);
@@ -60,15 +74,14 @@ class BcryptHasher extends AbstractHasher implements HasherContract
      * Check the given plain value against a hash.
      *
      * @param  string  $value
-     * @param  string  $hashedValue
-     * @param  array  $options
+     * @param  string|null  $hashedValue
      * @return bool
      *
      * @throws \RuntimeException
      */
     public function check(#[\SensitiveParameter] $value, $hashedValue, array $options = [])
     {
-        if (is_null($hashedValue) || strlen($hashedValue) === 0) {
+        if (is_null($hashedValue) || (string) $hashedValue === '') {
             return false;
         }
 
@@ -83,7 +96,6 @@ class BcryptHasher extends AbstractHasher implements HasherContract
      * Check if the given hash has been hashed using the given options.
      *
      * @param  string  $hashedValue
-     * @param  array  $options
      * @return bool
      */
     public function needsRehash($hashedValue, array $options = [])
@@ -151,7 +163,6 @@ class BcryptHasher extends AbstractHasher implements HasherContract
     /**
      * Extract the cost value from the options array.
      *
-     * @param  array  $options
      * @return int
      */
     protected function cost(array $options = [])

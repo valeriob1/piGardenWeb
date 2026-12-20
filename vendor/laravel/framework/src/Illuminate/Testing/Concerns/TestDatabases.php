@@ -20,14 +20,21 @@ trait TestDatabases
     protected static $schemaIsUpToDate = false;
 
     /**
+     * The root database name prior to concatenating the token.
+     *
+     * @var null|string
+     */
+    protected static $originalDatabaseName = null;
+
+    /**
      * Boot a test database.
      *
      * @return void
      */
     protected function bootTestDatabase()
     {
-        ParallelTesting::setUpProcess(function () {
-            $this->whenNotUsingInMemoryDatabase(function ($database) {
+        ParallelTesting::setUpProcess(function (): void {
+            $this->whenNotUsingInMemoryDatabase(function ($database): void {
                 if (ParallelTesting::option('recreate_databases')) {
                     Schema::dropDatabaseIfExists(
                         $this->testDatabase($database)
@@ -36,8 +43,8 @@ trait TestDatabases
             });
         });
 
-        ParallelTesting::setUpTestCase(function ($testCase) {
-            $uses = array_flip(class_uses_recursive(get_class($testCase)));
+        ParallelTesting::setUpTestCase(function ($testCase): void {
+            $uses = class_uses_recursive($testCase::class);
 
             $databaseTraits = [
                 Testing\DatabaseMigrations::class,
@@ -47,10 +54,14 @@ trait TestDatabases
             ];
 
             if (Arr::hasAny($uses, $databaseTraits) && ! ParallelTesting::option('without_databases')) {
-                $this->whenNotUsingInMemoryDatabase(function ($database) use ($uses) {
+                $this->whenNotUsingInMemoryDatabase(function ($database) use ($uses): void {
                     [$testDatabase, $created] = $this->ensureTestDatabaseExists($database);
 
                     $this->switchToDatabase($testDatabase);
+
+                    if ($created) {
+                        ParallelTesting::callSetUpTestDatabaseBeforeMigratingCallbacks($testDatabase);
+                    }
 
                     if (isset($uses[Testing\DatabaseTransactions::class])) {
                         $this->ensureSchemaIsUpToDate();
@@ -63,8 +74,8 @@ trait TestDatabases
             }
         });
 
-        ParallelTesting::tearDownProcess(function () {
-            $this->whenNotUsingInMemoryDatabase(function ($database) {
+        ParallelTesting::tearDownProcess(function (): void {
+            $this->whenNotUsingInMemoryDatabase(function ($database): void {
                 if (ParallelTesting::option('drop_databases')) {
                     Schema::dropDatabaseIfExists(
                         $this->testDatabase($database)
@@ -85,11 +96,11 @@ trait TestDatabases
         $testDatabase = $this->testDatabase($database);
 
         try {
-            $this->usingDatabase($testDatabase, function () {
+            $this->usingDatabase($testDatabase, function (): void {
                 Schema::hasTable('dummy');
             });
         } catch (QueryException) {
-            $this->usingDatabase($database, function () use ($testDatabase) {
+            $this->usingDatabase($database, function () use ($testDatabase): void {
                 Schema::dropDatabaseIfExists($testDatabase);
                 Schema::createDatabase($testDatabase);
             });
@@ -186,6 +197,12 @@ trait TestDatabases
      */
     protected function testDatabase($database)
     {
+        if (! isset(self::$originalDatabaseName)) {
+            self::$originalDatabaseName = $database;
+        } else {
+            $database = self::$originalDatabaseName;
+        }
+
         $token = ParallelTesting::token();
 
         return "{$database}_test_{$token}";

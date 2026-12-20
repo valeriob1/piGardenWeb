@@ -2,6 +2,8 @@
 
 namespace Backpack\CRUD\app\Http\Controllers\Operations;
 
+use Backpack\CRUD\app\Library\CrudPanel\Hooks\Facades\LifecycleHook;
+use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Route;
 
 trait ReorderOperation
@@ -36,7 +38,7 @@ trait ReorderOperation
         $this->crud->set('reorder.enabled', true);
         $this->crud->allowAccess('reorder');
 
-        $this->crud->operation('reorder', function () {
+        LifecycleHook::hookInto('reorder:before_setup', function () {
             $this->crud->loadDefaultOperationSettingsFromConfig();
             $this->crud->setOperationSetting('reorderColumnNames', [
                 'parent_id' => 'parent_id',
@@ -46,7 +48,7 @@ trait ReorderOperation
             ]);
         });
 
-        $this->crud->operation('list', function () {
+        LifecycleHook::hookInto('list:before_setup', function () {
             $this->crud->addButton('top', 'reorder', 'view', 'crud::buttons.reorder');
         });
     }
@@ -86,9 +88,13 @@ trait ReorderOperation
     {
         $this->crud->hasAccessOrFail('reorder');
 
-        $all_entries = json_decode(\Request::input('tree'), true);
+        if (! $this->crud->isReorderEnabled()) {
+            abort(403, 'Reorder is disabled.');
+        }
 
-        if (count($all_entries)) {
+        $all_entries = json_decode((string) Request::input('tree'), true);
+
+        if (is_array($all_entries) && count($all_entries)) {
             $count = $this->crud->updateTreeOrder($all_entries);
         } else {
             return false;

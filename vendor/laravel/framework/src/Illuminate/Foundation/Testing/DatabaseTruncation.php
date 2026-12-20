@@ -4,9 +4,12 @@ namespace Illuminate\Foundation\Testing;
 
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\ConnectionInterface;
-use Illuminate\Database\Schema\PostgresBuilder;
 use Illuminate\Foundation\Testing\Traits\CanConfigureMigrationCommands;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
+
+use function in_array;
+use function is_array;
 
 trait DatabaseTruncation
 {
@@ -14,15 +17,11 @@ trait DatabaseTruncation
 
     /**
      * The cached names of the database tables for each connection.
-     *
-     * @var array
      */
     protected static array $allTables;
 
     /**
      * Truncate the database tables for all configured connections.
-     *
-     * @return void
      */
     protected function truncateDatabaseTables(): void
     {
@@ -55,15 +54,13 @@ trait DatabaseTruncation
 
     /**
      * Truncate the database tables for all configured connections.
-     *
-     * @return void
      */
     protected function truncateTablesForAllConnections(): void
     {
         $database = $this->app->make('db');
 
         (new Collection($this->connectionsToTruncate()))
-            ->each(function ($name) use ($database) {
+            ->each(function ($name) use ($database): void {
                 $connection = $database->connection($name);
 
                 $connection->getSchemaBuilder()->withoutForeignKeyConstraints(
@@ -74,10 +71,6 @@ trait DatabaseTruncation
 
     /**
      * Truncate the database tables for the given database connection.
-     *
-     * @param  \Illuminate\Database\ConnectionInterface  $connection
-     * @param  string|null  $name
-     * @return void
      */
     protected function truncateTablesForConnection(ConnectionInterface $connection, ?string $name): void
     {
@@ -94,20 +87,30 @@ trait DatabaseTruncation
                 function (Collection $tables) use ($connection, $name) {
                     $exceptTables = $this->exceptTables($connection, $name);
 
-                    return $tables->filter(fn (array $table) => ! $this->tableExistsIn($table, $exceptTables));
+                    return $tables->reject(fn (array $table) => $this->tableExistsIn($table, $exceptTables));
                 }
             )
-            ->each(function (array $table) use ($connection) {
-                $connection->withoutTablePrefix(function ($connection) use ($table) {
-                    $table = $connection->table(
-                        $table['schema'] ? $table['schema'].'.'.$table['name'] : $table['name']
-                    );
+            ->pluck('schema_qualified_name')
+            ->chunk(100)
+            ->each(fn ($tables) => $connection->withoutTablePrefix(function ($connection) use ($tables): void {
+                // Check these tables for rows in a single query...
+                $query = $connection->query();
 
+                $tables->each(
+                    fn ($table, $key) => $query->selectSub($connection->table($table)->selectRaw('1')->limit(1), $key)
+                );
+
+                $hasRows = (array) $query->first();
+
+                $tables->filter(fn ($table, $key) => $hasRows[$key])->each(function ($table) use ($connection): void {
+                    $table = $connection->table($table);
+
+                    // A previous truncation may have already emptied this table...
                     if ($table->exists()) {
                         $table->truncate();
                     }
                 });
-            });
+            }));
 
         $connection->setEventDispatcher($dispatcher);
     }
@@ -123,12 +126,7 @@ trait DatabaseTruncation
 
         $schema = $connection->getSchemaBuilder();
 
-        return static::$allTables[$name] = (new Collection($schema->getTables()))->when(
-            $schema instanceof PostgresBuilder ? $schema->getSchemas() : null,
-            fn (Collection $tables, array $schemas) => $tables->filter(
-                fn (array $table) => in_array($table['schema'], $schemas)
-            )
-        )->all();
+        return static::$allTables[$name] = Arr::from($schema->getTables($schema->getCurrentSchemaListing()));
     }
 
     /**
@@ -137,19 +135,18 @@ trait DatabaseTruncation
     protected function tableExistsIn(array $table, array $tables): bool
     {
         return $table['schema']
-            ? ! empty(array_intersect([$table['name'], $table['schema'].'.'.$table['name']], $tables))
+            ? ! empty(array_intersect([$table['name'], $table['schema_qualified_name']], $tables))
             : in_array($table['name'], $tables);
     }
 
     /**
      * The database connections that should have their tables truncated.
-     *
-     * @return array
      */
     protected function connectionsToTruncate(): array
     {
         return property_exists($this, 'connectionsToTruncate')
-                    ? $this->connectionsToTruncate : [null];
+            ? $this->connectionsToTruncate
+            : [null];
     }
 
     /**
@@ -182,8 +179,6 @@ trait DatabaseTruncation
 
     /**
      * Perform any work that should take place before the database has started truncating.
-     *
-     * @return void
      */
     protected function beforeTruncatingDatabase(): void
     {
@@ -192,8 +187,6 @@ trait DatabaseTruncation
 
     /**
      * Perform any work that should take place once the database has finished truncating.
-     *
-     * @return void
      */
     protected function afterTruncatingDatabase(): void
     {

@@ -3,17 +3,22 @@
 namespace Illuminate\Database\Console;
 
 use Illuminate\Database\ConnectionResolverInterface;
+use Illuminate\Database\Console\Concerns\InteractsWithPooledConnections;
 use Illuminate\Database\Schema\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Number;
 use Symfony\Component\Console\Attribute\AsCommand;
 
-use function Laravel\Prompts\select;
+use function count;
+use function is_null;
+use function Laravel\Prompts\search;
 
 #[AsCommand(name: 'db:table')]
 class TableCommand extends DatabaseInspectionCommand
 {
+    use InteractsWithPooledConnections;
+
     /**
      * The name and signature of the console command.
      *
@@ -38,35 +43,54 @@ class TableCommand extends DatabaseInspectionCommand
      */
     public function handle(ConnectionResolverInterface $connections)
     {
-        $connection = $connections->connection($this->input->getOption('database'));
-        $schema = $connection->getSchemaBuilder();
-        $tables = (new Collection($schema->getTables()))
-            ->keyBy(fn ($table) => $table['schema'] ? $table['schema'].'.'.$table['name'] : $table['name'])
-            ->all();
+        $connection = $this->resolveDirectConnectionIfPossible($connections, $this->input->getOption('database'));
+        $tables = (new Collection($connection->getSchemaBuilder()->getTables()))
+            ->keyBy('schema_qualified_name')->all();
 
-        $tableName = $this->argument('table') ?: select(
+        $tableNames = (new Collection($tables))->keys();
+
+        $tableName = $this->argument('table') ?: search(
             'Which table would you like to inspect?',
-            array_keys($tables)
+            fn (string $query) => $tableNames
+                ->filter(fn ($table) => str_contains(strtolower($table), strtolower($query)))
+                ->values()
+                ->all()
         );
 
-        $table = $tables[$tableName] ?? Arr::first($tables, fn ($table) => $table['name'] === $tableName);
+        $table = $tables[$tableName] ?? (new Collection($tables))->when(
+            Arr::wrap($connection->getSchemaBuilder()->getCurrentSchemaListing()
+                ?? $connection->getSchemaBuilder()->getCurrentSchemaName()),
+            fn (Collection $collection, array $currentSchemas) => $collection->sortBy(
+                function (array $table) use ($currentSchemas) {
+                    $index = array_search($table['schema'], $currentSchemas);
+
+                    return $index === false ? PHP_INT_MAX : $index;
+                }
+            )
+        )->firstWhere('name', $tableName);
 
         if (! $table) {
             $this->components->warn("Table [{$tableName}] doesn't exist.");
 
-            return 1;
+            return self::FAILURE;
         }
 
-        $tableName = ($table['schema'] ? $table['schema'].'.' : '').$this->withoutTablePrefix($connection, $table['name']);
+        [$columns, $indexes, $foreignKeys] = $connection->withoutTablePrefix(function ($connection) use ($table): array {
+            $schema = $connection->getSchemaBuilder();
+            $tableName = $table['schema_qualified_name'];
 
-        $columns = $this->columns($schema, $tableName);
-        $indexes = $this->indexes($schema, $tableName);
-        $foreignKeys = $this->foreignKeys($schema, $tableName);
+            return [
+                $this->columns($schema, $tableName),
+                $this->indexes($schema, $tableName),
+                $this->foreignKeys($schema, $tableName),
+            ];
+        });
 
         $data = [
             'table' => [
                 'schema' => $table['schema'],
                 'name' => $table['name'],
+                'schema_qualified_name' => $table['schema_qualified_name'],
                 'columns' => count($columns),
                 'size' => $table['size'],
                 'comment' => $table['comment'],
@@ -80,19 +104,17 @@ class TableCommand extends DatabaseInspectionCommand
 
         $this->display($data);
 
-        return 0;
+        return self::SUCCESS;
     }
 
     /**
      * Get the information regarding the table's columns.
      *
-     * @param  \Illuminate\Database\Schema\Builder  $schema
-     * @param  string  $table
      * @return \Illuminate\Support\Collection
      */
     protected function columns(Builder $schema, string $table)
     {
-        return (new Collection($schema->getColumns($table)))->map(fn ($column) => [
+        return (new Collection($schema->getColumns($table)))->map(fn ($column): array => [
             'column' => $column['name'],
             'attributes' => $this->getAttributesForColumn($column),
             'default' => $column['default'],
@@ -120,13 +142,11 @@ class TableCommand extends DatabaseInspectionCommand
     /**
      * Get the information regarding the table's indexes.
      *
-     * @param  \Illuminate\Database\Schema\Builder  $schema
-     * @param  string  $table
      * @return \Illuminate\Support\Collection
      */
     protected function indexes(Builder $schema, string $table)
     {
-        return (new Collection($schema->getIndexes($table)))->map(fn ($index) => [
+        return (new Collection($schema->getIndexes($table)))->map(fn ($index): array => [
             'name' => $index['name'],
             'columns' => new Collection($index['columns']),
             'attributes' => $this->getAttributesForIndex($index),
@@ -152,13 +172,11 @@ class TableCommand extends DatabaseInspectionCommand
     /**
      * Get the information regarding the table's foreign keys.
      *
-     * @param  \Illuminate\Database\Schema\Builder  $schema
-     * @param  string  $table
      * @return \Illuminate\Support\Collection
      */
     protected function foreignKeys(Builder $schema, string $table)
     {
-        return (new Collection($schema->getForeignKeys($table)))->map(fn ($foreignKey) => [
+        return (new Collection($schema->getForeignKeys($table)))->map(fn ($foreignKey): array => [
             'name' => $foreignKey['name'],
             'columns' => new Collection($foreignKey['columns']),
             'foreign_schema' => $foreignKey['foreign_schema'],
@@ -172,7 +190,6 @@ class TableCommand extends DatabaseInspectionCommand
     /**
      * Render the table information.
      *
-     * @param  array  $data
      * @return void
      */
     protected function display(array $data)
@@ -183,7 +200,6 @@ class TableCommand extends DatabaseInspectionCommand
     /**
      * Render the table information as JSON.
      *
-     * @param  array  $data
      * @return void
      */
     protected function displayJson(array $data)
@@ -194,7 +210,6 @@ class TableCommand extends DatabaseInspectionCommand
     /**
      * Render the table information formatted for the CLI.
      *
-     * @param  array  $data
      * @return void
      */
     protected function displayForCli(array $data)
@@ -205,7 +220,7 @@ class TableCommand extends DatabaseInspectionCommand
 
         $this->newLine();
 
-        $this->components->twoColumnDetail('<fg=green;options=bold>'.($table['schema'] ? $table['schema'].'.'.$table['name'] : $table['name']).'</>', $table['comment'] ? '<fg=gray>'.$table['comment'].'</>' : null);
+        $this->components->twoColumnDetail('<fg=green;options=bold>'.$table['schema_qualified_name'].'</>', $table['comment'] ? '<fg=gray>'.$table['comment'].'</>' : null);
         $this->components->twoColumnDetail('Columns', $table['columns']);
 
         if (! is_null($table['size'])) {
@@ -225,7 +240,7 @@ class TableCommand extends DatabaseInspectionCommand
         if ($columns->isNotEmpty()) {
             $this->components->twoColumnDetail('<fg=green;options=bold>Column</>', 'Type');
 
-            $columns->each(function ($column) {
+            $columns->each(function ($column): void {
                 $this->components->twoColumnDetail(
                     $column['column'].' <fg=gray>'.$column['attributes']->implode(', ').'</>',
                     (! is_null($column['default']) ? '<fg=gray>'.$column['default'].'</> ' : '').$column['type']
@@ -238,7 +253,7 @@ class TableCommand extends DatabaseInspectionCommand
         if ($indexes->isNotEmpty()) {
             $this->components->twoColumnDetail('<fg=green;options=bold>Index</>');
 
-            $indexes->each(function ($index) {
+            $indexes->each(function ($index): void {
                 $this->components->twoColumnDetail(
                     $index['name'].' <fg=gray>'.$index['columns']->implode(', ').'</>',
                     $index['attributes']->implode(', ')
@@ -251,7 +266,7 @@ class TableCommand extends DatabaseInspectionCommand
         if ($foreignKeys->isNotEmpty()) {
             $this->components->twoColumnDetail('<fg=green;options=bold>Foreign Key</>', 'On Update / On Delete');
 
-            $foreignKeys->each(function ($foreignKey) {
+            $foreignKeys->each(function ($foreignKey): void {
                 $this->components->twoColumnDetail(
                     $foreignKey['name'].' <fg=gray;options=bold>'.$foreignKey['columns']->implode(', ').' references '.$foreignKey['foreign_columns']->implode(', ').' on '.$foreignKey['foreign_table'].'</>',
                     $foreignKey['on_update'].' / '.$foreignKey['on_delete'],

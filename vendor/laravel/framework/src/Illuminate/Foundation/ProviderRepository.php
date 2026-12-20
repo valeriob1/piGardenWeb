@@ -6,6 +6,10 @@ use Exception;
 use Illuminate\Contracts\Foundation\Application as ApplicationContract;
 use Illuminate\Filesystem\Filesystem;
 
+use function count;
+use function dirname;
+use function is_null;
+
 class ProviderRepository
 {
     /**
@@ -33,9 +37,7 @@ class ProviderRepository
      * Create a new service repository instance.
      *
      * @param  \Illuminate\Contracts\Foundation\Application  $app
-     * @param  \Illuminate\Filesystem\Filesystem  $files
      * @param  string  $manifestPath
-     * @return void
      */
     public function __construct(ApplicationContract $app, Filesystem $files, $manifestPath)
     {
@@ -47,7 +49,6 @@ class ProviderRepository
     /**
      * Register the application service providers.
      *
-     * @param  array  $providers
      * @return void
      */
     public function load(array $providers)
@@ -100,7 +101,7 @@ class ProviderRepository
     /**
      * Determine if the manifest should be compiled.
      *
-     * @param  array  $manifest
+     * @param  array|null  $manifest
      * @param  array  $providers
      * @return bool
      */
@@ -113,7 +114,6 @@ class ProviderRepository
      * Register the load events for the given provider.
      *
      * @param  string  $provider
-     * @param  array  $events
      * @return void
      */
     protected function registerLoadEvents($provider, array $events)
@@ -166,7 +166,6 @@ class ProviderRepository
     /**
      * Create a fresh service manifest data structure.
      *
-     * @param  array  $providers
      * @return array
      */
     protected function freshManifest(array $providers)

@@ -15,3 +15,4 @@ yarn-error.log
 
 # elFinder thumbnail cache (generated at runtime)
 /public/uploads/.tmb/
+/storage/basset
