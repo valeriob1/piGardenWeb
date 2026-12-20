@@ -70,6 +70,8 @@ class CurlHandler
 
     public function __invoke(RequestInterface $request, array $options): PromiseInterface
     {
+        HostValidator::assertRequestHost($request);
+
         if (isset($options['delay'])) {
             \usleep($options['delay'] * 1000);
         }
@@ -80,7 +82,14 @@ class CurlHandler
         // so the transfer cannot share its connection with a concurrent
         // transfer.
         $easy = $this->factory->create($request, $options);
-        \curl_exec($easy->handle);
+
+        try {
+            \curl_exec($easy->handle);
+        } catch (\Throwable $e) {
+            // Thrown by a raw cURL callback, which nothing wraps.
+            $easy->callbackException = $easy->callbackException ?? $e;
+        }
+
         $easy->errno = \curl_errno($easy->handle);
 
         return CurlFactory::finish($this, $easy, $this->factory);

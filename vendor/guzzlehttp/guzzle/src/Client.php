@@ -163,7 +163,7 @@ class Client implements ClientInterface, \Psr\Http\Client\ClientInterface
         $options = $this->prepareDefaults($options);
 
         return $this->transfer(
-            $request->withUri($this->buildUri($request->getUri(), $options), $request->hasHeader('Host')),
+            $request->withUri($this->buildUri($request->getUri(), $options), self::shouldPreserveHost($request)),
             $options
         );
     }
@@ -310,6 +310,30 @@ class Client implements ClientInterface, \Psr\Http\Client\ClientInterface
     }
 
     /**
+     * Whether to preserve an existing Host header when the URI changes.
+     *
+     * A header matching the current URI carries no explicit override and is
+     * regenerated after base URI resolution or IDN conversion. Other values
+     * are preserved as deliberate overrides, as PSR-7 requires.
+     */
+    private static function shouldPreserveHost(RequestInterface $request): bool
+    {
+        if (!$request->hasHeader('Host')) {
+            return false;
+        }
+
+        $uri = $request->getUri();
+        $host = $uri->getHost();
+        $port = $uri->getPort();
+
+        if ($port !== null) {
+            $host .= ':'.$port;
+        }
+
+        return $host !== $request->getHeaderLine('Host');
+    }
+
+    /**
      * Configures the default options for a client.
      */
     private function configureDefaults(array $config): void
@@ -328,8 +352,9 @@ class Client implements ClientInterface, \Psr\Http\Client\ClientInterface
 
         // We can only trust the HTTP_PROXY environment variable in a CLI
         // process due to the fact that PHP has no reliable mechanism to
-        // get environment variables that start with "HTTP_".
-        if (\PHP_SAPI === 'cli' && ($proxy = Utils::getenv('HTTP_PROXY'))) {
+        // get environment variables that start with "HTTP_". $_SERVER is not
+        // read, as HTTP servers running on the CLI put request headers there.
+        if (\PHP_SAPI === 'cli' && \is_string($proxy = $_ENV['HTTP_PROXY'] ?? \getenv('HTTP_PROXY', true)) && $proxy) {
             $defaults['proxy']['http'] = $proxy;
         }
 

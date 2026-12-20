@@ -7,7 +7,6 @@ use Backpack\CRUD\app\Library\Uploaders\Support\Interfaces\UploaderInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 trait HandleRepeatableUploads
@@ -71,6 +70,9 @@ trait HandleRepeatableUploads
     {
         $entryValue = $this->getFilesFromEntry($entry);
 
+        // the uploader is shared by all the related entries, start fresh for each one
+        $this->updatedPreviousFiles = null;
+
         if ($this->handleMultipleFiles && is_string($entryValue)) {
             try {
                 $entryValue = json_decode($entryValue, true);
@@ -92,6 +94,9 @@ trait HandleRepeatableUploads
 
         if ($this->shouldUploadFiles($entryValue)) {
             $entry->{$this->getAttributeName()} = $this->uploadFiles($entry, $entryValue);
+        } elseif (! $entry->exists) {
+            // a new entry does not have any files yet, a value that is not an upload can't reference one
+            $entry->{$this->getAttributeName()} = null;
         }
 
         return $entry;
@@ -222,15 +227,11 @@ trait HandleRepeatableUploads
                     continue;
                 }
 
-                if (is_array($value)) {
-                    foreach ($value as $subvalue) {
-                        Storage::disk($upload->getDisk())->delete($upload->getPath().$subvalue);
+                foreach ((array) $value as $subvalue) {
+                    if (is_string($subvalue)) {
+                        $upload->deleteStoredFile($upload->getPath().$subvalue);
                     }
-
-                    continue;
                 }
-
-                Storage::disk($upload->getDisk())->delete($upload->getPath().$value);
             }
         }
     }
@@ -258,13 +259,19 @@ trait HandleRepeatableUploads
     /**
      * Repeatable items send `_order_` parameter in the request.
      * This holds the order of the items in the repeatable container.
+     *
+     * This is user input: uploaders must only use it to reference files the entry already owns.
      */
     protected function getFileOrderFromRequest(): array
     {
         $items = CRUD::getRequest()->input('_order_'.$this->getRepeatableContainerName()) ?? [];
 
+        if (! is_array($items)) {
+            return [];
+        }
+
         array_walk($items, function (&$key, $value) {
-            $requestValue = $key[$this->getName()] ?? null;
+            $requestValue = is_array($key) ? ($key[$this->getName()] ?? null) : null;
             $key = $this->handleMultipleFiles ? (is_string($requestValue) ? explode(',', $requestValue) : $requestValue) : $requestValue;
         });
 
@@ -331,17 +338,11 @@ trait HandleRepeatableUploads
                 }
             }
 
-            if (is_array($files)) {
-                foreach ($files as $value) {
-                    $value = Str::start($value, $this->getPath());
-                    Storage::disk($this->getDisk())->delete($value);
+            foreach ((array) $files as $value) {
+                if (is_string($value)) {
+                    $this->deleteStoredFile(Str::start($value, $this->getPath()));
                 }
-
-                return;
             }
-
-            $value = Str::start($files, $this->getPath());
-            Storage::disk($this->getDisk())->delete($value);
 
             return;
         }
