@@ -24,7 +24,7 @@ class PiGardenPublicController extends PiGardenBaseController {
 
         $client = new PiGardenSocketClient();
         try {
-            $status = $client->getStatus();
+            $status = $client->getSharedStatus();
             $this->setDataFromStatus($status);
             $this->setMessagesFromStatus($status);
         } catch (\Exception $e) {

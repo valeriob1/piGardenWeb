@@ -17,6 +17,13 @@ return [
     // page nothing.
     'socket_client_read_timeout' => env('PIGARDEN_SOCKET_CLIENT_READ_TIMEOUT', 30),
 
+    // Seconds the status is shared between all the visitors of the public page and
+    // of /jsonDashboardStatus (0 = ask piGarden every time)
+    'status_cache_seconds' => env('PIGARDEN_STATUS_CACHE_SECONDS', 5),
+
+    // Seconds between two attempts to save the schedules of a zone
+    'schedule_retry_delay' => 2,
+
     'tz' => env('PIGARDEN_TZ', 'Europe/Rome'),
 
     // Read via config() (not env()) in routes so it keeps working with `php artisan config:cache`

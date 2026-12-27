@@ -127,6 +127,8 @@ function pigardenNotify(text, type){
     if (known.indexOf(type) === -1) {
         type = 'info';
     }
+    // Both libraries take HTML, these messages are plain text
+    text = $('<div>').text(text).html();
     if (typeof Noty !== 'undefined') {
         new Noty({ text: text, type: type, timeout: 5000 }).show();
     } else if (typeof PNotify !== 'undefined') {
@@ -146,9 +148,29 @@ function updateNotify(status){
     }
 }
 
+/**
+ * Send a command to piGarden: POST, with the CSRF token of the page.
+ * settings are the usual $.ajax callbacks.
+ */
+function sendPigardenCommand(url, settings){
+    return $.ajax($.extend({
+        type : "POST",
+        url : url,
+        dataType: 'json',
+        headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') }
+    }, settings));
+}
+
 function callBackAjaxError(jqXHR, textStatus, errorThrown){
     console.log(jqXHR);
     console.log(textStatus);
+    // Page left open for too long: the command was refused and nothing was done.
+    // Reloading gets a valid token, or the login page.
+    if (jqXHR.status === 401 || jqXHR.status === 419) {
+        pigardenNotify(typeof pigardenSessionExpired !== 'undefined' ? pigardenSessionExpired : errorThrown, 'warning');
+        setTimeout(function(){ window.location.reload(); }, 3000);
+        return;
+    }
     // 'warning' was also written unquoted here, a second ReferenceError on
     // exactly the path that was supposed to report the failure
     pigardenNotify(errorThrown ? errorThrown + ' (' + textStatus + ')' : textStatus, 'warning');

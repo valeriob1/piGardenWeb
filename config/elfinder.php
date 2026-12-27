@@ -41,7 +41,7 @@ return [
 
     'route' => [
         'prefix'     => config('backpack.base.route_prefix', 'admin').'/elfinder',
-        'middleware' => ['web', config('backpack.base.middleware_key', 'admin')], //Set to null to disable middleware filter
+        'middleware' => ['web', config('backpack.base.middleware_key', 'admin'), \App\Http\Middleware\ProtectElfinder::class],
     ],
 
     /*
@@ -78,5 +78,26 @@ return [
     */
 
     'options' => [],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Root options
+    |--------------------------------------------------------------------------
+    |
+    | Applied to every root. The file manager only holds the zone icons, so it
+    | accepts raster images and nothing else: no SVG, which can carry scripts.
+    | The name is checked too, because the web server chooses how to serve a
+    | file from its extension and not from its content.
+    |
+    */
+
+    'root_options' => [
+        'uploadOrder' => ['deny', 'allow'],
+        'uploadDeny' => ['all'],
+        'uploadAllow' => ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
+        'acceptedName' => '/^[^.\/\\\\][^\/\\\\]*\.(png|jpe?g|gif|webp)$/i',
+        'acceptedDirname' => '/^[^.\/\\\\][^\/\\\\]*$/',
+        'disabled' => ['archive', 'chmod', 'edit', 'editor', 'extract', 'mkfile', 'netmount', 'put', 'zipdl'],
+    ],
 
 ];

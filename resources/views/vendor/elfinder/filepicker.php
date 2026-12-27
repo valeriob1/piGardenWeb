@@ -26,9 +26,9 @@
     <!-- Include jQuery, jQuery UI, elFinder (REQUIRED) -->
 
     <?php
-    $mimeTypes = implode(',', array_map(function ($t) {
-        return "'".$t."'";
-    }, explode(',', $type)));
+    // Both values come from the address of the page
+    $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE;
+    $mimeTypes = json_encode(explode(',', is_string($type) ? $type : ''), $jsonFlags);
     ?>
 
     <script type="text/javascript">
@@ -47,12 +47,12 @@
                 url: '<?= route('elfinder.connector') ?>',  // connector URL
                 resizable: false,
                 ui: ['toolbar', 'path','stat'],
-                onlyMimes: [<?= $mimeTypes ?>],
+                onlyMimes: <?= $mimeTypes ?>,
                 rememberLastDir : false,
                 height: 300,
                 defaultView: 'list',
                 getFileCallback: function (file) {
-                    window.parent.processSelectedFile(file, '<?= $input_id?>');
+                    window.parent.processSelectedFile(file, <?= json_encode($input_id, $jsonFlags) ?>);
                     console.log(file);
                 },
 

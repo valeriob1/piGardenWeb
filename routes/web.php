@@ -24,7 +24,9 @@ Route::get('/health', function () {
     return response('ok', 200)->header('Content-Type', 'text/plain');
 })->withoutMiddleware(['web'])->name('health');
 
-Route::group(['namespace' => 'PiGardenBase'], function() {
+// No login here: the limit is per address and leaves plenty of room for the
+// polling of several open pages
+Route::group(['namespace' => 'PiGardenBase', 'middleware' => 'throttle:120,1,status'], function() {
     Route::get('/', [
         'uses' => 'PiGardenPublicController@getHome',
         'as' => 'home',
@@ -33,7 +35,6 @@ Route::group(['namespace' => 'PiGardenBase'], function() {
     Route::get('/jsonDashboardStatus/{extra_parameter?}', [
         'as' => 'get.json.dashboard.status',
         'uses' => 'PiGardenPublicController@getJsonDashboardStatus',
-        'extra_parameter' => '(^$|get_cron_open_in)'
-    ]);
+    ])->where('extra_parameter', 'get_cron_open_in');
 
 });

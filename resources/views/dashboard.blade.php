@@ -19,35 +19,39 @@
                 <i class="fa fa-clock-o"></i> <span id="pigarden-date-time">{{$date_time}}</span>
             </div>
 
+            {{-- The commands are sent as POST with the CSRF token: each button below
+                 submits this form to its own address --}}
+            <form id="pigarden-command" class="d-none" method="POST" action="{{ route('admin.dashboard') }}">{{ csrf_field() }}</form>
+
             <div class="dashboard-actions d-flex flex-wrap my-1">
                 @if(backpack_user()->hasPermissionTo('manage cron zones', backpack_guard_name()))
-                <a class="btn btn-success mr-2 mb-1" href="{{ route('zone.all_enable_cron') }}"
+                <button type="submit" form="pigarden-command" class="btn btn-success mr-2 mb-1" formaction="{{ route('zone.all_enable_cron') }}"
                    onclick="return confirm('{{ trans('pigarden.confirm') }}')"
                    title="{{ trans('pigarden.irrigation_enable_all_schduling') }}">
                     <i class="fa fa-clock-o"></i>
                     <span class="d-none d-lg-inline">&nbsp;{{ trans('pigarden.irrigation_enable_all_schduling') }}</span>
-                </a>
+                </button>
                 @endif
 
                 @if(backpack_user()->hasPermissionTo('start stop zones', backpack_guard_name()))
                 <div class="btn-group mr-2 mb-1">
-                    <a class="btn btn-warning" href="{{ route('zone.all_stop') }}"
+                    <button type="submit" form="pigarden-command" class="btn btn-warning" formaction="{{ route('zone.all_stop') }}"
                        onclick="return confirm('{{ trans('pigarden.confirm') }}')"
                        title="{{ trans('pigarden.irrigation_stop_all') }}">
                         <i class="fa fa-stop"></i>
                         <span class="d-none d-lg-inline">&nbsp;{{ trans('pigarden.irrigation_stop_all') }}</span>
-                    </a>
+                    </button>
                     <button type="button" class="btn btn-warning dropdown-toggle dropdown-toggle-split" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                         <span class="sr-only">Toggle Dropdown</span>
                     </button>
                     <div class="dropdown-menu dropdown-menu-right dropdown-menu-close-all">
-                        <a class="dropdown-item" href="{{ route('zone.all_stop') }}" onclick="return confirm('{{ trans('pigarden.confirm') }}')">
+                        <button type="submit" form="pigarden-command" class="dropdown-item" formaction="{{ route('zone.all_stop') }}" onclick="return confirm('{{ trans('pigarden.confirm') }}')">
                             <i class="fa fa-stop"></i> {{ trans('pigarden.irrigation_stop_all') }}
-                        </a>
+                        </button>
                         @if(backpack_user()->hasPermissionTo('manage cron zones', backpack_guard_name()))
-                        <a class="dropdown-item" href="{{ route('zone.all_stop', ['disable_scheduling' => 'disable_scheduling']) }}" onclick="return confirm('{{ trans('pigarden.confirm') }}')">
+                        <button type="submit" form="pigarden-command" class="dropdown-item" formaction="{{ route('zone.all_stop', ['disable_scheduling' => 'disable_scheduling']) }}" onclick="return confirm('{{ trans('pigarden.confirm') }}')">
                             <i class="fa fa-clock-o"></i> {{ trans('pigarden.irrigation_stop_all_and_disable_scheduled') }}
-                        </a>
+                        </button>
                         @endif
                     </div>
                 </div>
@@ -55,22 +59,22 @@
 
                 @if(backpack_user()->hasPermissionTo('shutdown restart', backpack_guard_name()))
                 <div class="btn-group mb-1">
-                    <a class="btn btn-danger" href="{{ route('reboot') }}"
+                    <button type="submit" form="pigarden-command" class="btn btn-danger" formaction="{{ route('reboot') }}"
                        onclick="return confirm('{{ trans('pigarden.confirm') }}')"
                        title="{{ trans('pigarden.system_reboot') }}">
                         <i class="fa fa-power-off"></i>
                         <span class="d-none d-lg-inline">&nbsp;{{ trans('pigarden.system_reboot') }}</span>
-                    </a>
+                    </button>
                     <button type="button" class="btn btn-danger dropdown-toggle dropdown-toggle-split" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                         <span class="sr-only">Toggle Dropdown</span>
                     </button>
                     <div class="dropdown-menu dropdown-menu-right dropdown-menu-reboot">
-                        <a class="dropdown-item" href="{{ route('reboot') }}" onclick="return confirm('{{ trans('pigarden.confirm') }}')">
+                        <button type="submit" form="pigarden-command" class="dropdown-item" formaction="{{ route('reboot') }}" onclick="return confirm('{{ trans('pigarden.confirm') }}')">
                             <i class="fa fa-refresh"></i> {{ trans('pigarden.system_reboot') }}
-                        </a>
-                        <a class="dropdown-item" href="{{ route('poweroff') }}" onclick="return confirm('{{ trans('pigarden.confirm') }}')">
+                        </button>
+                        <button type="submit" form="pigarden-command" class="dropdown-item" formaction="{{ route('poweroff') }}" onclick="return confirm('{{ trans('pigarden.confirm') }}')">
                             <i class="fa fa-power-off"></i> {{ trans('pigarden.system_shutdown') }}
-                        </a>
+                        </button>
                     </div>
                 </div>
                 @endif
@@ -138,7 +142,7 @@
                         <div class="col-6 col-md-3 d-flex align-items-center justify-content-center">
                             <div id="curWind" class="mr-2">
                                 <div id="windCompassContainer">
-                                    <div id="windCompass" class="wx-data" style="{!! $weather->wind_degress_style !!}">
+                                    <div id="windCompass" class="wx-data" style="{{ $weather->wind_degress_style }}">
                                         <div class="dial"><div class="arrow-direction"></div></div>
                                     </div>
                                     <div id="windN">N</div>
@@ -227,10 +231,7 @@
                     id = $(btn).prop('id').replace('btn-zone-', '');
                 }
 
-                $.ajax({
-                    type : "GET",
-                    url : btn.attr('href'),
-                    dataType: 'json',
+                sendPigardenCommand(btn.attr('href'), {
                     beforeSend: function(jqXHR) {
                         $('#box-zone-'+id).append('<div class="overlay"><i class="fa fa-refresh fa-spin"></i></div>');
                     },

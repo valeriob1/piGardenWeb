@@ -47,6 +47,9 @@ Edit **`docker-compose.yml`** and set at least:
 | `PIGARDEN_SOCKET_CLIENT_USER` / `_PWD` | must match `TCPSERVER_USER`/`_PWD` on the Pi |
 | `TIMEZONE` / `PIGARDEN_TZ` | your timezone |
 | `LOG_SYSLOG_HOST` | optional: IP of a syslog server (e.g. VictoriaLogs) |
+| `TRUSTED_PROXIES` | only behind a reverse proxy: its IP. Needed for the visitors' real addresses (login and status limits) and for `Secure` cookies over https |
+| `PIGARDEN_MAX_RECORD_LOG` | optional: log rows kept in the database, the oldest are deleted (default `0` = no limit) |
+| `PIGARDEN_STATUS_CACHE_SECONDS` | optional: seconds the public status is shared between visitors (default `5`, `0` = off) |
 
 **Remote syslog (optional).** With `LOG_SYSLOG_HOST` set (an IP address, not a
 name) the panel also sends its logs over UDP to that server, port

@@ -10,13 +10,15 @@ namespace App;
 
 
 use Exception;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 class PiGardenSocketClient {
 
     protected $ip;
     protected $port;
     protected $socket;
-    protected $prevRequest;
 
     /**
      * "host:port" that proved unreachable during this request. A single page
@@ -28,11 +30,41 @@ class PiGardenSocketClient {
      */
     protected static $unreachableTarget = null;
 
+    /**
+     * Last status piGarden answered during this request, and the transport error
+     * if the last attempt failed. Static because the controller and the sidebar
+     * each build their own client: without this every admin page asked for the
+     * status twice.
+     *
+     * @var \stdClass|null
+     */
+    protected static $lastStatus = null;
+
+    /** @var Exception|null */
+    protected static $lastError = null;
+
+    /** Attempts to save the schedules of a zone, and then to put the old ones back */
+    const SAVE_ATTEMPTS = 3;
+    const RESTORE_ATTEMPTS = 2;
+
+    /** Cache key: changes at every command, so older shared answers are never read again */
+    const STATUS_VERSION_KEY = 'pigarden.status.version';
+
     public function __construct()
     {
         $this->ip = config('pigarden.socket_client_ip');
         $this->port = config('pigarden.socket_client_port');
-        $this->prevRequest = [];
+    }
+
+    /**
+     * Forget what this request learned about piGarden: the next command really
+     * tries to connect.
+     */
+    public static function forgetRequestState()
+    {
+        static::$unreachableTarget = null;
+        static::$lastStatus = null;
+        static::$lastError = null;
     }
 
     /**
@@ -148,32 +180,74 @@ class PiGardenSocketClient {
 
     /**
      * @param $command
-     * @param $getPrevRequest
+     * @param $getPrevRequest boolean accept the status already received during this request
      * @return mixed|string
      * @throws Exception
      */
     protected  function execCommand($command, $getPrevRequest=false)
     {
-        if ( $getPrevRequest && !empty($this->prevRequest[$command]))
-        {
-            return $this->prevRequest[$command];
+        if ($getPrevRequest) {
+            if (static::$lastError) {
+                throw static::$lastError;
+            }
+            if (static::$lastStatus) {
+                return static::$lastStatus;
+            }
         }
+
+        if ($command === 'status' || strpos($command, 'status ') === 0) {
+            return $this->parseResponse($this->request($command));
+        }
+
+        // Before, because the zones may change from now on; after (also on
+        // errors: the valve may have moved anyway), for a status read meanwhile
+        $this->forgetSharedStatus();
+        try {
+            return $this->parseResponse($this->request($command));
+        } finally {
+            $this->forgetSharedStatus();
+        }
+    }
+
+    /**
+     * Send a command and return the raw answer
+     * @param $command string
+     * @return string
+     * @throws Exception
+     */
+    protected function request($command)
+    {
+        static::$lastStatus = null;
+        static::$lastError = null;
 
         try {
             $this->open();
             $this->put($this->addCredentialsToCommand($command));
             $json_response = $this->get();
+            if (!$json_response)
+            {
+                throw new Exception("Invalid socket client response");
+            }
+        } catch (Exception $e) {
+            static::$lastError = $e;
+            throw $e;
         } finally {
             // Always release the socket, also on error paths: without this every failed
             // request leaked a connection until the end of the php process
             $this->close();
         }
 
-        if (!$json_response)
-        {
-            throw new Exception("Invalid socket client response");
-        }
+        return $json_response;
+    }
 
+    /**
+     * Decode an answer and check that it is not an error
+     * @param $json_response string
+     * @return mixed
+     * @throws Exception
+     */
+    protected function parseResponse($json_response)
+    {
         $response = json_decode($json_response);
         if( $response === null)
         {
@@ -190,8 +264,20 @@ class PiGardenSocketClient {
             throw new Exception("Invalid version of piGarden (required version ".config('pigarden.pigarden_version_support.ver').'.'.config('pigarden.pigarden_version_support.sub').".* )");
         }
 
-        $this->prevRequest[$command] = $response;
+        if (property_exists($response, "zones")) {
+            static::$lastStatus = $response;
+        }
+
         return $response;
+    }
+
+    /**
+     * @param array|null $additionalParameters
+     * @return string
+     */
+    protected function statusCommand($additionalParameters)
+    {
+        return empty($additionalParameters) ? 'status' : 'status '.implode(' ', $additionalParameters);
     }
 
     /**
@@ -202,11 +288,81 @@ class PiGardenSocketClient {
      */
     public function getStatus($additionalParameters=null, $getPrevRequest=false)
     {
-        $ap = '';
-        if (!is_null($additionalParameters)){
-            $ap = ' '.implode(' ',$additionalParameters);
+        return $this->execCommand($this->statusCommand($additionalParameters), $getPrevRequest);
+    }
+
+    /**
+     * Status shared for a few seconds between all visitors, for the pages that
+     * need no login: building it is slow on a small Raspberry, so the number of
+     * requests must not depend on how many people (or bots) are watching.
+     *
+     * One request at a time asks piGarden, the others wait for its answer. Errors
+     * are shared too, or with piGarden down each of them would wait in turn.
+     * Every command discards the shared status (see forgetSharedStatus).
+     *
+     * @param array|null $additionalParameters
+     * @return mixed|string
+     * @throws Exception
+     */
+    public function getSharedStatus($additionalParameters=null)
+    {
+        $seconds = (int) config('pigarden.status_cache_seconds', 5);
+        if ($seconds <= 0) {
+            return $this->getStatus($additionalParameters);
         }
-        return $this->execCommand('status'.$ap, $getPrevRequest);
+
+        $command = $this->statusCommand($additionalParameters);
+        $answer = Cache::get($this->sharedStatusKey($command));
+
+        if ($answer === null) {
+            $wait = (int) ceil(config('pigarden.socket_client_connect_timeout', 5) + config('pigarden.socket_client_read_timeout', 15));
+            $lock = Cache::lock('pigarden.status.lock.'.$command, $wait + 5);
+            try {
+                $lock->block($wait);
+            } catch (LockTimeoutException $e) {
+                $lock = null;
+            }
+
+            try {
+                // The key is computed before asking: if a command runs meanwhile,
+                // this answer is stored where nobody will look for it
+                $key = $this->sharedStatusKey($command);
+                $answer = Cache::get($key);
+                if ($answer === null) {
+                    try {
+                        $answer = ['json' => $this->request($command)];
+                    } catch (Exception $e) {
+                        $answer = [
+                            'message' => $e->getMessage(),
+                            'code' => $e->getCode(),
+                            'target' => $e instanceof PiGardenConnectionException ? $e->getTarget() : null,
+                        ];
+                    }
+                    Cache::put($key, $answer, $seconds);
+                }
+            } finally {
+                if ($lock) {
+                    $lock->release();
+                }
+            }
+        }
+
+        if (isset($answer['json'])) {
+            return $this->parseResponse($answer['json']);
+        }
+        throw $answer['target'] !== null
+            ? new PiGardenConnectionException($answer['message'], $answer['code'], $answer['target'])
+            : new Exception($answer['message'], $answer['code']);
+    }
+
+    protected function sharedStatusKey($command)
+    {
+        return 'pigarden.status.'.Cache::get(self::STATUS_VERSION_KEY, '0').'.'.$command;
+    }
+
+    protected function forgetSharedStatus()
+    {
+        Cache::forever(self::STATUS_VERSION_KEY, Str::random(16));
     }
 
     /**
@@ -346,22 +502,173 @@ class PiGardenSocketClient {
     }
 
     /**
-     * Set multiple scheduling on zone
-     * @param $type string, accepted value ('open', 'close')
+     * Schedules of a zone as stored on piGarden
      * @param $zone string
-     * @param $schedule array
+     * @return array ['open' => [...], 'close' => [...]], items as in setZoneSchedules
      * @throws Exception
      */
-    public function setCronZone( $type, $zone, $schedule )
+    public function getZoneSchedules( $zone )
     {
-        $type = ucfirst($type);
-        if($type != 'Open' && $type != 'Close'){
-            throw new Exception( __METHOD__ . ": wrong value of 'type' argument");
+        $zone = $this->validateZone($zone);
+        $status = $this->execCommand("status get_cron:$zone");
+
+        $schedules = [];
+        foreach (['open', 'close'] as $type) {
+            // Without this check "not received" would look like "no schedules"
+            if (!isset($status->cron->$type->$zone)) {
+                throw new Exception("Schedules missing in the piGarden response");
+            }
+            $schedules[$type] = [];
+            foreach (explode('%%', $status->cron->$type->$zone) as $line) {
+                $line = trim($line);
+                if ($line === '') {
+                    continue;
+                }
+                $f = explode(' ', CronHelper::normalize(ltrim($line, '#')));
+                $schedules[$type][] = [
+                    'min' => $f[0], 'hour' => $f[1], 'dom' => $f[2], 'month' => $f[3], 'dow' => $f[4],
+                    'enable' => $line[0] !== '#',
+                ];
+            }
         }
-        $this->{"delCron$type"}( $zone );
-        if(is_array($schedule) && !empty($schedule)){
-            foreach($schedule as $s){
-                $this->{"addCron$type"}( $zone, $s['min'], $s['hour'], $s['dom'], $s['month'], $s['dow'], $s['enable'] );
+
+        return $schedules;
+    }
+
+    /**
+     * Replace the opening and closing schedules of a zone.
+     *
+     * piGarden can only delete all the schedules of a type and add them one by
+     * one, each with its own connection, so a drop halfway leaves them
+     * incomplete. The whole sequence is therefore repeated and, if it never
+     * succeeds, the previous schedules are put back.
+     *
+     * @param $zone string
+     * @param $open array of ['min','hour','dom','month','dow','enable']
+     * @param $close array
+     * @throws PiGardenScheduleException which tells in what state the schedules are
+     */
+    public function setZoneSchedules( $zone, array $open, array $close )
+    {
+        $zone = $this->validateZone($zone);
+        $wanted = ['open' => $open, 'close' => $close];
+
+        try {
+            $previous = $this->attempt(self::SAVE_ATTEMPTS, function () use ($zone) {
+                return $this->getZoneSchedules($zone);
+            });
+        } catch (Exception $e) {
+            throw new PiGardenScheduleException(PiGardenScheduleException::UNCHANGED, $e);
+        }
+
+        if ($this->sameSchedules($previous, $wanted)) {
+            return;
+        }
+
+        // Closings that do not change are not touched, but only at the first
+        // attempt: after a failure what piGarden holds is no longer known
+        $keepClose = $this->sameSchedules(['close' => $previous['close']], ['close' => $close]);
+        $touched = false;
+
+        try {
+            $this->attempt(self::SAVE_ATTEMPTS, function () use ($zone, $wanted, &$keepClose, &$touched) {
+                $keep = $keepClose;
+                $keepClose = false;
+                $this->writeSchedules($zone, $wanted, $keep, $touched);
+            });
+        } catch (Exception $e) {
+            if (!$touched) {
+                throw new PiGardenScheduleException(PiGardenScheduleException::UNCHANGED, $e);
+            }
+            try {
+                $this->attempt(self::RESTORE_ATTEMPTS, function () use ($zone, $previous, &$touched) {
+                    $this->writeSchedules($zone, $previous, false, $touched);
+                });
+            } catch (Exception $e2) {
+                throw new PiGardenScheduleException(PiGardenScheduleException::UNKNOWN, $e);
+            }
+            throw new PiGardenScheduleException(PiGardenScheduleException::RESTORED, $e);
+        }
+    }
+
+    /**
+     * Openings are removed first and added last: wherever the sequence stops, no
+     * opening is left without its closing.
+     * @param $touched boolean set once a command may have reached piGarden
+     * @throws Exception
+     */
+    protected function writeSchedules( $zone, array $schedules, $keepClose, &$touched )
+    {
+        $run = function ($method, ...$arguments) use (&$touched) {
+            try {
+                $this->$method(...$arguments);
+                $touched = true;
+            } catch (PiGardenConnectionException $e) {
+                throw $e;
+            } catch (Exception $e) {
+                $touched = true;
+                throw $e;
+            }
+        };
+
+        $run('delCronOpen', $zone);
+        if (!$keepClose) {
+            $run('delCronClose', $zone);
+            foreach ($schedules['close'] as $s) {
+                $run('addCronClose', $zone, $s['min'], $s['hour'], $s['dom'], $s['month'], $s['dow'], $s['enable']);
+            }
+        }
+        foreach ($schedules['open'] as $s) {
+            $run('addCronOpen', $zone, $s['min'], $s['hour'], $s['dom'], $s['month'], $s['dow'], $s['enable']);
+        }
+
+        // A command whose answer got lost may have run late, after the next
+        // attempt had started: read back what is really there
+        try {
+            $now = $this->getZoneSchedules($zone);
+        } catch (Exception $e) {
+            return; // every command was confirmed, only the check is missing
+        }
+        if (!$this->sameSchedules($now, $schedules)) {
+            throw new Exception("Schedules on piGarden differ from the saved ones");
+        }
+    }
+
+    /**
+     * Compare schedules regardless of their order
+     */
+    protected function sameSchedules( array $a, array $b )
+    {
+        $normalize = function ($schedules) {
+            return array_map(function ($items) {
+                $items = array_map(function ($s) {
+                    return ($s['enable'] ? '' : '#')."{$s['min']} {$s['hour']} {$s['dom']} {$s['month']} {$s['dow']}";
+                }, $items);
+                sort($items);
+                return $items;
+            }, $schedules);
+        };
+
+        return $normalize($a) == $normalize($b);
+    }
+
+    /**
+     * Run $callback until it succeeds, at most $times times
+     * @return mixed
+     * @throws Exception the last error
+     */
+    protected function attempt( $times, callable $callback )
+    {
+        for ($i = 1; ; $i++) {
+            // Otherwise the first failed connection would make all the others fail
+            static::forgetRequestState();
+            try {
+                return $callback();
+            } catch (Exception $e) {
+                if ($i >= $times) {
+                    throw $e;
+                }
+                sleep((int) config('pigarden.schedule_retry_delay', 2));
             }
         }
     }

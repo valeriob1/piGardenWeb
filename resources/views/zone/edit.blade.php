@@ -39,8 +39,8 @@
 
     <form action="{{route('cron.put', [$zone->name])}}" method="post">
         {{ csrf_field() }}
-        {{-- !! Form::hidden('type', '', ['id' => 'cron_type'])!! --}}
-        <input type="hidden" name="type" value="" id="cron_type">
+        {{-- Openings and closings are saved together --}}
+        <input type="hidden" name="type" value="all">
         <div class="row">
             @foreach(['open', 'close'] as $type)
             <div class="col-12 col-md-6">
@@ -110,7 +110,6 @@
                         </div>
                         <div class="card-footer clearfix" style="display: block;">
                             @if(backpack_user()->hasPermissionTo('manage cron zones', backpack_guard_name()))
-                            <button type="submit" class="btn btn-primary float-left" onclick="$('#cron_type').val('{{$type}}')"><i class="fa fa-save"></i> {{trans('cron.save')}}</button>
                             <a hred="#" class="btn btn-secondary float-right" data-toggle="modal" data-target="#cronModal" data-crontype="{{$type}}" data-cronrow=""><i class="fa fa-plus"></i> {{trans('cron.add')}}</a>
                             @endif
                         </div>
@@ -119,6 +118,11 @@
             </div>
             @endforeach
         </div>
+        @if(backpack_user()->hasPermissionTo('manage cron zones', backpack_guard_name()))
+        <div class="text-center mb-3">
+            <button type="submit" class="btn btn-primary" id="cron-save"><i class="fa fa-save"></i> {{trans('cron.save')}}</button>
+        </div>
+        @endif
     </form>
 
     @if(false && $manageSchedule)
@@ -289,10 +293,7 @@
             if((url.indexOf('/play/')>=0 || url.indexOf('/play_in/')>=0 ) && $($('.force_open').get(0)).prop('checked')){
                 url = url + '/force';
             }
-            $.ajax({
-                type : "GET",
-                url : url,
-                dataType: 'json',
+            sendPigardenCommand(url, {
                 beforeSend: function(jqXHR) {
                     $('#box-zone-'+id).append('<div class="overlay"><i class="fa fa-refresh fa-spin"></i></div>');
                 },
@@ -326,6 +327,11 @@
                 radioClass: 'iradio_line-blue',
                 insert: '<div class="icheck_line-icon"></div>' + label_text
             });
+        });
+
+        // Il salvataggio puo' durare diversi secondi: niente doppio invio
+        $('#cron-save').closest('form').on('submit', function(){
+            $('#cron-save').prop('disabled', true).find('i').attr('class', 'fa fa-refresh fa-spin');
         });
 
         // Elimina una schedulazione

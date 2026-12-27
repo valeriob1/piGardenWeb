@@ -107,6 +107,10 @@ return array(
         'open_title' => 'Schedulazione apertura',
         'close_title' => 'Schedulazione chiusura',
         'success' => 'Schedulazioni confermate',
+        'busy' => 'È già in corso un altro salvataggio per questa zona: riprova tra poco.',
+        'failed_unchanged' => 'Salvataggio non riuscito: piGarden non risponde. Restano attive le schedulazioni di prima, le modifiche non sono salvate.',
+        'failed_restored' => 'Salvataggio non riuscito: sono state rimesse le schedulazioni di prima, le modifiche non sono salvate.',
+        'failed_unknown' => 'ATTENZIONE: salvataggio interrotto e non è stato possibile rimettere le schedulazioni di prima. Questa zona ora può averne solo una parte: appena piGarden risponde, controlla e salva di nuovo.',
     ],
 
     'setup' => 'Setup',
@@ -130,6 +134,7 @@ return array(
 
     'add' => 'Aggiungi',
     'cancel' => 'Annulla',
+    'session_expired' => 'Sessione scaduta: il comando non è stato eseguito. Ricarico la pagina.',
     'confirm' => 'Conferma',
 
     'users' => 'Utenti',

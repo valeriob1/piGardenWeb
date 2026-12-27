@@ -164,7 +164,10 @@ return [
     |
     */
 
-    'secure' => env('SESSION_SECURE_COOKIE', false),
+    // null = decided at every request: "secure" over https, not over plain http, so
+    // the panel can still be used directly on the LAN. Behind a reverse proxy it
+    // needs TRUSTED_PROXIES, otherwise Laravel cannot tell that it was https.
+    'secure' => env('SESSION_SECURE_COOKIE'),
 
     /*
     |--------------------------------------------------------------------------
@@ -185,13 +188,12 @@ return [
     |--------------------------------------------------------------------------
     |
     | This option determines how your cookies behave when cross-site requests
-    | take place, and can be used to mitigate CSRF attacks. By default, we
-    | do not enable this as other CSRF protection services are in place.
+    | take place, and can be used to mitigate CSRF attacks.
     |
     | Supported: "lax", "strict"
     |
     */
 
-    'same_site' => null,
+    'same_site' => 'lax',
 
 ];

@@ -73,6 +73,9 @@ return [
     // (you then need to setup your auth routes manually in your routes.php file)
     'setup_auth_routes' => true,
 
+    // Password recovery needs a mail server: do not offer it without one
+    'setup_password_recovery_routes' => (bool) env('MAIL_HOST'),
+
     // Set this to false if you would like to skip adding the dashboard routes
     // (you then need to overwrite the login route on your AuthController)
     'setup_dashboard_routes' => true,

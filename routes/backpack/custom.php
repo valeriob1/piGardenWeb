@@ -53,13 +53,14 @@ Route::group([
         'as' => 'zone.edit'
     ])->where('zone', $zonePattern);
 
-    Route::get('zone/play/{zone}/{force?}', [
-        'uses' => 'PiGardenAdminController@getZonePlay',
+    // Commands that change something: POST only, so they need the CSRF token
+    Route::post('zone/play/{zone}/{force?}', [
+        'uses' => 'PiGardenAdminController@postZonePlay',
         'as' => 'zone.play'
     ])->where(['zone' => $zonePattern, 'force' => '(^$|force)']);
 
-    Route::get('zone/play_in/{zone}/{start}/{length}/{force?}', [
-        'uses' => 'PiGardenAdminController@getZonePlayIn',
+    Route::post('zone/play_in/{zone}/{start}/{length}/{force?}', [
+        'uses' => 'PiGardenAdminController@postZonePlayIn',
         'as' => 'zone.play_in'
     ])->where([
         'zone' => $zonePattern,
@@ -68,36 +69,42 @@ Route::group([
         'force' => '(^$|force)'
     ]);
 
-    Route::get('zone/play_in_cancel/{zone}', [
-        'uses' => 'PiGardenAdminController@getZonePlayInCancel',
+    Route::post('zone/play_in_cancel/{zone}', [
+        'uses' => 'PiGardenAdminController@postZonePlayInCancel',
         'as' => 'zone.play_in_cancel'
     ])->where('zone', $zonePattern);
 
-    Route::get('zone/pause/{zone}', [
-        'uses' => 'PiGardenAdminController@getZonePause',
+    Route::post('zone/pause/{zone}', [
+        'uses' => 'PiGardenAdminController@postZonePause',
         'as' => 'zone.pause'
     ])->where('zone', $zonePattern);
 
-    Route::get('zone/all_stop/{disable_scheduling?}', [
-        'uses' => 'PiGardenAdminController@getZoneAllStop',
+    Route::post('zone/all_stop/{disable_scheduling?}', [
+        'uses' => 'PiGardenAdminController@postZoneAllStop',
         'as' => 'zone.all_stop'
     ])->where([
         'disable_scheduling' => '(^$|disable_scheduling)'
     ]);
 
-    Route::get('zone/all_enable_cron', [
-        'uses' => 'PiGardenAdminController@getZoneAllCronEnable',
+    Route::post('zone/all_enable_cron', [
+        'uses' => 'PiGardenAdminController@postZoneAllCronEnable',
         'as' => 'zone.all_enable_cron'
     ]);
 
-    Route::get('reboot', [
-        'uses' => 'PiGardenAdminController@getReboot',
+    Route::post('reboot', [
+        'uses' => 'PiGardenAdminController@postReboot',
         'as' => 'reboot'
     ]);
-    Route::get('poweroff', [
-        'uses' => 'PiGardenAdminController@getPoweroff',
+    Route::post('poweroff', [
+        'uses' => 'PiGardenAdminController@postPoweroff',
         'as' => 'poweroff'
     ]);
+
+    // Their addresses opened as a page (old bookmarks, the redirect after the login)
+    // must do nothing
+    Route::get('{command}', function () {
+        return redirect()->route('admin.dashboard');
+    })->where('command', '(zone/(play|play_in|play_in_cancel|pause|all_stop|all_enable_cron)(/.*)?|reboot|poweroff)');
 
     Route::post('cron/put/{zone}', [
         'uses' => 'PiGardenAdminController@postCronPut',

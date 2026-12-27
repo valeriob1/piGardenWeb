@@ -48,13 +48,12 @@
             <i class="nav-icon fa fa-picture-o"></i> {{ trans('pigarden.setup_icons.title') }}
         </a>
     </li>
+    <li class="nav-item">
+        <a class="nav-link" href="{{ backpack_url('elfinder') }}">
+            <i class="nav-icon fa fa-files-o"></i> {{ trans('backpack::crud.file_manager') }}
+        </a>
+    </li>
 @endif
-
-<li class="nav-item">
-    <a class="nav-link" href="{{ backpack_url('elfinder') }}">
-        <i class="nav-icon fa fa-files-o"></i> {{ trans('backpack::crud.file_manager') }}
-    </a>
-</li>
 
 {{-- Users, Roles, Permissions --}}
 @if(

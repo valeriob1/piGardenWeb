@@ -15,6 +15,14 @@
     <env name="SESSION_DRIVER" value="array"/>
     <env name="QUEUE_DRIVER" value="sync"/>
     <env name="MAIL_DRIVER" value="array"/>
+    <env name="MAIL_HOST" value=""/>
+    <env name="DB_CONNECTION" value="sqlite"/>
+    <env name="DB_DATABASE" value=":memory:"/>
+    <!-- Closed port: a test must never reach a real piGarden (see tests/FakePiGarden.php) -->
+    <env name="PIGARDEN_SOCKET_CLIENT_IP" value="127.0.0.1"/>
+    <env name="PIGARDEN_SOCKET_CLIENT_PORT" value="1"/>
+    <env name="PIGARDEN_SOCKET_CLIENT_USER" value=""/>
+    <env name="PIGARDEN_SOCKET_CLIENT_PWD" value=""/>
   </php>
   <source>
     <include>

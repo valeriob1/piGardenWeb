@@ -44,26 +44,14 @@ class PiGardenBaseController extends Controller
         if(property_exists($status, 'cron_open_in') && property_exists($status->cron_open_in, 'open_in') )
         {
             foreach($status->cron_open_in->open_in as $zone => $cron){
-                $str_cron = '';
-                if(!empty($cron)){
-                    $year = date('Y');
-                    list($minute, $hour, $dom, $month, $dow) = explode(' ', CronHelper::normalize($cron));
-                    $str_cron = trans('pigarden.start') . ': ' . Carbon::create($year, $month, $dom, $hour, $minute, 0, config('pigarden.tz'))->format('H:i').' ('.trans('cron.dow.dow-'.$dow).')';
-                }
-                $this->data['cron_open_in'][$zone] = $str_cron;
+                $this->data['cron_open_in'][$zone] = $this->describeOpenIn(trans('pigarden.start'), $cron);
             }
         }
         if(property_exists($status, 'cron_open_in') && property_exists($status->cron_open_in, 'open_in_stop') )
         {
             foreach($status->cron_open_in->open_in_stop as $zone => $cron){
-                $str_cron = '';
-                if(!empty($cron)){
-                    $year = date('Y');
-                    list($minute, $hour, $dom, $month, $dow) = explode(' ', CronHelper::normalize($cron));
-                    $str_cron = trans('pigarden.end') . ': ' . Carbon::create($year, $month, $dom, $hour, $minute, 0, config('pigarden.tz'))->format('H:i').' ('.trans('cron.dow.dow-'.$dow).')';
-                }
                 $this->data['cron_open_in'][$zone] = empty($this->data['cron_open_in'][$zone]) ? '' : $this->data['cron_open_in'][$zone].'<br/>';
-                $this->data['cron_open_in'][$zone] .= $str_cron;
+                $this->data['cron_open_in'][$zone] .= $this->describeOpenIn(trans('pigarden.end'), $cron);
             }
         }
 
@@ -156,6 +144,41 @@ class PiGardenBaseController extends Controller
     }
 
     /**
+     * Describe the crontab line of a delayed start or stop, e.g. "Start: 09:08 (Monday)".
+     *
+     * The weekday comes from the date when the line does not tell it: depending on
+     * its version, piGarden writes it or leaves "*". The result is shown as HTML.
+     *
+     * @param string $label
+     * @param string|null $cron
+     * @return string
+     */
+    protected function describeOpenIn($label, $cron)
+    {
+        if (empty($cron)) {
+            return '';
+        }
+
+        $cron = CronHelper::normalize($cron);
+        if (!preg_match('/^(\d{1,2}) (\d{1,2}) (\d{1,2}) (\d{1,2}) (\S+)$/', $cron, $m)) {
+            return $label.': '.e($cron);
+        }
+        list(, $minute, $hour, $dom, $month, $dow) = $m;
+
+        $now = Carbon::now(config('pigarden.tz'));
+        $date = Carbon::create($now->year, (int) $month, (int) $dom, (int) $hour, (int) $minute, 0, config('pigarden.tz'));
+        // Set in December for January
+        if ($date->lt($now->copy()->subMonths(6))) {
+            $date->addYear();
+        }
+        if (!preg_match('/^[0-7]$/', $dow)) {
+            $dow = $date->dayOfWeekIso;
+        }
+
+        return $label.': '.$date->format('H:i').' ('.trans('cron.dow.dow-'.$dow).')';
+    }
+
+    /**
      * Translate a value coming from piGarden, falling back to the value itself.
      *
      * These strings (weather description, wind direction, status messages) are
@@ -217,7 +240,9 @@ class PiGardenBaseController extends Controller
     }
 
     /**
-     * Set alert messages from status
+     * Set alert messages from status.
+     * The alerts are shown as HTML, so they are escaped; the messages in the data
+     * array are plain text, escaped by pigardenNotify() in base.js.
      * @param $status
      * @param bool $setFlash set messages in flesh session
      *
@@ -227,19 +252,19 @@ class PiGardenBaseController extends Controller
         $a = null;
         if(property_exists($status, 'info') && !empty($status->info))
         {
-            $a = \Alert::info($this->transPiGarden($status->info));
+            $a = \Alert::info(e($this->transPiGarden($status->info)));
         }
         if(property_exists($status, 'warning') && !empty($status->warning))
         {
-            $a = \Alert::warning($this->transPiGarden($status->warning));
+            $a = \Alert::warning(e($this->transPiGarden($status->warning)));
         }
         if(property_exists($status, 'error') && !empty($status->error->description))
         {
-            $a = \Alert::error($this->transPiGarden($status->error->description));
+            $a = \Alert::error(e($this->transPiGarden($status->error->description)));
         }
         if(property_exists($status, 'success') && !empty($status->success))
         {
-            $a = \Alert::success($this->transPiGarden($status->success));
+            $a = \Alert::success(e($this->transPiGarden($status->success)));
         }
 
         if($setFlash && !is_null($a))
@@ -256,7 +281,7 @@ class PiGardenBaseController extends Controller
                 {
                     $m[$type] = array();
                 }
-                $m[$type][] = $message;
+                $m[$type][] = htmlspecialchars_decode($message, ENT_QUOTES);
             }
         }
         $this->data['messages'] = $m;
@@ -278,7 +303,7 @@ class PiGardenBaseController extends Controller
             if (!empty($extra_parameter)){
                 $arr_extra_parameter[] = $extra_parameter;
             }
-            $status = $client->getStatus($arr_extra_parameter);
+            $status = $client->getSharedStatus($arr_extra_parameter);
         } catch (\Exception $e) {
             $status = new \stdClass();
             $status->error = $this->makeErrorFromException($e);

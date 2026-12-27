@@ -109,6 +109,10 @@ return array(
         'open_title' => 'Open schedule',
         'close_title' => 'Close schedule',
         'success' => 'Scheduling confirmed',
+        'busy' => 'Another save is already running for this zone: try again shortly.',
+        'failed_unchanged' => 'Not saved: piGarden is not responding. The previous schedules are still active, the changes are not saved.',
+        'failed_restored' => 'Not saved: the previous schedules were put back, the changes are not saved.',
+        'failed_unknown' => 'WARNING: the save was interrupted and the previous schedules could not be put back. This zone may now have only some of them: as soon as piGarden responds, check them and save again.',
     ],
 
     'setup' => 'Setup',
@@ -133,6 +137,7 @@ return array(
 
     'add' => 'Add',
     'cancel' => 'Cancel',
+    'session_expired' => 'Session expired: the command was not executed. Reloading the page.',
     'confirm' => 'Confirm',
 
     'users' => 'Users',

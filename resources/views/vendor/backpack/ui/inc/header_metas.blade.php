@@ -25,4 +25,5 @@
 <script>
     var pigardenZoneStateOpen = @json(trans('pigarden.zone_state_open'));
     var pigardenZoneStateClosed = @json(trans('pigarden.zone_state_closed'));
+    var pigardenSessionExpired = @json(trans('pigarden.session_expired'));
 </script>

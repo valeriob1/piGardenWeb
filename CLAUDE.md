@@ -31,9 +31,16 @@ composer install && cp .env.example .env && php artisan key:generate
 php vendor/bin/phpunit
 ```
 
-The clone holds only committed work: copy uncommitted changes into it. The tests cover the socket client, cron parsing,
-syslog forwarding, loading of the admin classes and basic rendering. They do not cover the admin screens end to end:
-check those by hand.
+The clone holds only committed work: copy uncommitted changes into it. The feature tests extend `tests/PanelTestCase.php`:
+database in memory and a fake piGarden (`tests/FakePiGarden.php`) that records the commands and can drop connections. They
+cover the server side only: check the JavaScript of the pages by hand, in a browser.
+
+## Rules for the routes
+
+- Whatever changes something is a POST with the CSRF token. In the pages use `sendPigardenCommand()` (`public/js/base.js`)
+  or a button of the `pigarden-command` form of the dashboard.
+- Pages without login read the status with `getSharedStatus()`, never with `getStatus()`: it keeps the visitors from
+  loading the Raspberry.
 
 ## Dependencies
 

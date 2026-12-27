@@ -46,7 +46,7 @@
                     }
                 },
                 getFileCallback: function (file) {
-                    window.parent.processSelectedFile(file.path, '<?= $input_id?>');
+                    window.parent.processSelectedFile(file.path, <?= json_encode($input_id, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?>);
                     parent.jQuery.colorbox.close();
                 }
             }).elfinder('instance');

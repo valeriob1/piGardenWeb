@@ -73,7 +73,7 @@
     .zone-card img.sprinkler { width: 80px; }
     .dashboard-actions { width: 100%; }
     .dashboard-actions .btn-group,
-    .dashboard-actions > a.btn { flex: 1 1 auto; }
+    .dashboard-actions > .btn { flex: 1 1 auto; }
     .wrp-pigarden-date-time { width: 100%; text-align: center; margin-bottom: .5rem; }
 }
 

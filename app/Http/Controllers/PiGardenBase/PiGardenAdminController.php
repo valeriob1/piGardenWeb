@@ -5,10 +5,13 @@
 namespace App\Http\Controllers\PiGardenBase;
 
 use App\Http\Controllers\PiGardenBaseController;
+use App\PiGardenScheduleException;
 use App\PiGardenSocketClient;
 use App\ScheduleHelper;
 use App\CronHelper;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Redirect;
 use Validator;
 
@@ -53,7 +56,7 @@ class PiGardenAdminController extends PiGardenBaseController
      * @param $force
      * @return \Illuminate\Http\RedirectResponse|string
      */
-    public function getZonePlay(Request $request, $zone, $force='')
+    public function postZonePlay(Request $request, $zone, $force='')
     {
         $client = new PiGardenSocketClient();
         $status = null;
@@ -80,7 +83,7 @@ class PiGardenAdminController extends PiGardenBaseController
      * @param $force
      * @return \Illuminate\Http\RedirectResponse|string
      */
-    public function getZonePlayIn(Request $request, $zone, $start, $length, $force='')
+    public function postZonePlayIn(Request $request, $zone, $start, $length, $force='')
     {
         $client = new PiGardenSocketClient();
         $status = null;
@@ -114,7 +117,7 @@ class PiGardenAdminController extends PiGardenBaseController
      * @param $zone
      * @return \Illuminate\Http\RedirectResponse|string
      */
-    public function getZonePlayInCancel(Request $request, $zone){
+    public function postZonePlayInCancel(Request $request, $zone){
         $client = new PiGardenSocketClient();
         $status = null;
         try{
@@ -138,7 +141,7 @@ class PiGardenAdminController extends PiGardenBaseController
      * @param $zone
      * @return \Illuminate\Http\RedirectResponse|string
      */
-    public function getZonePause(Request $request, $zone)
+    public function postZonePause(Request $request, $zone)
     {
         $client = new PiGardenSocketClient();
         $status = null;
@@ -259,59 +262,44 @@ class PiGardenAdminController extends PiGardenBaseController
     }
 
     /**
-     * Put the cron scheduling
+     * Save the opening and the closing schedules of a zone, always together: they
+     * are in the same form, and saving only one type silently lost the changes
+     * made to the other.
      * @param Request $request
      * @param $zone
      * @return string
      */
     public function postCronPut(Request $request, $zone){
 
-        $type = $request->get('type');
-
-        $validateMin = 'required|in:' . implode(',', array_keys(CronHelper::getMinSelectItemArray()));
-        $validateHour = 'required|in:' . implode(',', array_keys(CronHelper::getHourSelectItemArray()));
-        $validateDom = 'required|in:' . implode(',', array_keys(CronHelper::getDomSelectItemArray()));
-        $validateMonth = 'required|in:' . implode(',', array_keys(CronHelper::getMonthSelectItemArray()));
-        $validateDow = 'required|in:' . implode(',', array_keys(CronHelper::getDowSelectItemArray()));
-
-        $validateRules = [
-            'type' => 'required|in:open,close'
+        $allowed = [
+            'min' => array_keys(CronHelper::getMinSelectItemArray()),
+            'hour' => array_keys(CronHelper::getHourSelectItemArray()),
+            'dom' => array_keys(CronHelper::getDomSelectItemArray()),
+            'month' => array_keys(CronHelper::getMonthSelectItemArray()),
+            'dow' => array_keys(CronHelper::getDowSelectItemArray()),
         ];
 
-        if ($type == 'open'){
-            $validateRules += [
-                'open.*.min.*' => $validateMin,
-                'open.*.hour.*' => $validateHour,
-                'open.*.dom.*' => $validateDom,
-                'open.*.month.*' => $validateMonth,
-                'open.*.dow.*' => $validateDow,
-            ];
-        } elseif($type == 'close') {
-            $validateRules += [
-                'close.*.min.*' => $validateMin,
-                'close.*.hour.*' => $validateHour,
-                'close.*.dom.*' => $validateDom,
-                'close.*.month.*' => $validateMonth,
-                'close.*.dow.*' => $validateDow,
-            ];
-        }
+        // "type" tells a form without schedules (delete them all) from an incomplete request
+        $data = ['type' => $request->input('type')];
+        $validateRules = ['type' => 'required|in:all'];
+        $scheduling = ['open' => [], 'close' => []];
 
-        $data = $request->all();
-        if(!empty($data[$type])){
-            foreach($data[$type] as $k => $cron){
-                $arrayCron = [];
-                $arrayCron['min'] = explode(',', $cron['min']);
-                $arrayCron['hour'] = explode(',', $cron['hour']);
-                $arrayCron['dom'] = explode(',', $cron['dom']);
-                $arrayCron['month'] = explode(',', $cron['month']);
-                $arrayCron['dow'] = explode(',', $cron['dow']);
-                $data[$type][$k] = $arrayCron;
+        foreach (['open', 'close'] as $type) {
+            foreach ($allowed as $field => $values) {
+                $validateRules["$type.*.$field.*"] = 'required|in:'.implode(',', $values);
+            }
+            foreach ((array) $request->input($type) as $k => $cron) {
+                $item = ['enable' => !empty($cron['enable'])];
+                foreach (array_keys($allowed) as $field) {
+                    $value = isset($cron[$field]) && is_string($cron[$field]) ? $cron[$field] : '';
+                    $data[$type][$k][$field] = explode(',', $value);
+                    $item[$field] = str_replace("$field-", '', $value);
+                }
+                $scheduling[$type][] = $item;
             }
         }
 
         $validator = Validator::make($data, $validateRules);
-
-        //return '<pre>' . print_r($data,true) . '</pre><br><br><pre>' . print_r($validateRules,true) . '</pre>';
 
         if ($validator->fails()) {
             return redirect()
@@ -320,35 +308,27 @@ class PiGardenAdminController extends PiGardenBaseController
                 ->withInput();
         }
 
-
-        $cronJobs = $request->get($type);
-        $scheduling = [];
-
-        if(is_array($cronJobs) && !empty($cronJobs)){
-            foreach($cronJobs as $cron){
-                $scheduling[] = [
-                    'min' => str_replace('min-', '', $cron['min']),
-                    'hour' => str_replace('hour-', '', $cron['hour']),
-                    'dom' => str_replace('dom-', '', $cron['dom']),
-                    'month' => str_replace('month-', '', $cron['month']),
-                    'dow' => str_replace('dow-', '', $cron['dow']),
-                    'enable' => (isset($cron['enable']) && $cron['enable']) ? true : false,
-                ];
-            }
-        }
-
-        $client = new PiGardenSocketClient();
-        $status = null;
+        // Saving takes several commands: two at the same time would mix up
+        $lock = Cache::lock('pigarden.schedules.'.$zone, 300);
 
         try{
             if(!backpack_user()->hasPermissionTo('manage cron zones', backpack_guard_name()))
                 throw new \Exception("Permission denied");
 
-            $status = $client->setCronZone($type, $zone, $scheduling);
+            if (!$lock->get())
+                throw new \Exception(trans('pigarden.cron.busy'));
+
+            try {
+                (new PiGardenSocketClient())->setZoneSchedules($zone, $scheduling['open'], $scheduling['close']);
+            } finally {
+                $lock->release();
+            }
+        } catch (PiGardenScheduleException $e) {
+            Log::error("Schedules of zone $zone not saved ({$e->getOutcome()}): ".$e->getMessage());
+            // In the page and not as a toast, which disappears after a few seconds
+            return redirect()->back()->withErrors(trans('pigarden.cron.failed_'.$e->getOutcome()))->withInput();
         } catch (\Exception $e) {
-            //return $e->getMessage();
-            \Alert::error($e->getMessage())->flash();
-            return redirect()->back()->withInput();
+            return redirect()->back()->withErrors($this->transPiGarden($e->getMessage()))->withInput();
         }
 
         \Alert::success(trans('pigarden.cron.success'))->flash();
@@ -397,7 +377,7 @@ class PiGardenAdminController extends PiGardenBaseController
             $client->setGeneralCron();
             \Alert::success(trans('pigarden.initial_setup.success'))->flash();
         } catch (\Exception $e) {
-            \Alert::error($e->getMessage())->flash();
+            \Alert::error(e($e->getMessage()))->flash();
         }
 
         return redirect()->back();
@@ -408,7 +388,7 @@ class PiGardenAdminController extends PiGardenBaseController
      * @param string $disable_scheduling
      * @return \Illuminate\Http\RedirectResponse|string
      */
-    public function getZoneAllStop(Request $request, $disable_scheduling=null) {
+    public function postZoneAllStop(Request $request, $disable_scheduling=null) {
 
         $client = new PiGardenSocketClient();
         $status = null;
@@ -435,7 +415,7 @@ class PiGardenAdminController extends PiGardenBaseController
      * @param Request $request
      * @return \Illuminate\Http\RedirectResponse|string
      */
-    public function getZoneAllCronEnable(Request $request) {
+    public function postZoneAllCronEnable(Request $request) {
 
         $client = new PiGardenSocketClient();
         $status = null;
@@ -461,7 +441,7 @@ class PiGardenAdminController extends PiGardenBaseController
      * @param Request $request
      * @return \Illuminate\Http\RedirectResponse|string
      */
-    public function getReboot(Request $request) {
+    public function postReboot(Request $request) {
 
         $client = new PiGardenSocketClient();
         $status = null;
@@ -484,7 +464,7 @@ class PiGardenAdminController extends PiGardenBaseController
      * @param Request $request
      * @return \Illuminate\Http\RedirectResponse|string
      */
-    public function getPoweroff(Request $request) {
+    public function postPoweroff(Request $request) {
 
         $client = new PiGardenSocketClient();
         $status = null;

@@ -77,7 +77,7 @@ class IconCrudController extends CrudController
         } catch (\Exception $e) {
             Alert::error($e instanceof \App\PiGardenConnectionException
                 ? trans('pigarden.error_connection_title').': '.trans('pigarden.icon.zones_unavailable')
-                : $e->getMessage());
+                : e($e->getMessage()));
             // no ->flash(): this runs while rendering the form, so a flashed
             // alert was shown here AND again on the next page
         }

@@ -48,6 +48,12 @@ services:
       PIGARDEN_SOCKET_CLIENT_CONNECT_TIMEOUT: "${PIGARDEN_SOCKET_CLIENT_CONNECT_TIMEOUT:-5}"
       PIGARDEN_SOCKET_CLIENT_READ_TIMEOUT: "${PIGARDEN_SOCKET_CLIENT_READ_TIMEOUT:-15}"
 
+      # Seconds the status is shared between the visitors of the public page (0 = off)
+      PIGARDEN_STATUS_CACHE_SECONDS: "${PIGARDEN_STATUS_CACHE_SECONDS:-5}"
+      # Log rows kept in the database, the oldest are deleted (0 = keep them all).
+      # piGarden sends one for every command, so without a limit the file only grows.
+      PIGARDEN_MAX_RECORD_LOG: "${PIGARDEN_MAX_RECORD_LOG:-0}"
+
       # ---- Locale / timezone ----
       PIGARDEN_TZ: "${TZ:-Europe/Rome}"
       TIMEZONE: "${TZ:-Europe/Rome}"

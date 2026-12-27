@@ -15,7 +15,6 @@ use Carbon\Carbon;
 class LogCrudController extends CrudController
 {
     use \Backpack\CRUD\app\Http\Controllers\Operations\ListOperation;
-    use \Backpack\CRUD\app\Http\Controllers\Operations\DeleteOperation;
 
     public function setup()
     {
@@ -34,7 +33,6 @@ class LogCrudController extends CrudController
         // not exist". Restore by adding backpack/pro.
 
         $this->crud->addButtonFromView('top', 'table_refresh', 'table_refresh', 'beginning');
-        $this->crud->removeButton('delete');
 
         // Responsive table: on a phone the columns that don't fit collapse into
         // an expandable row (tap the row) instead of overflowing the screen.
