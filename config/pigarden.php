@@ -42,6 +42,10 @@ return [
 
     'max_record_log' => env('PIGARDEN_MAX_RECORD_LOG', 0),
 
+    // Days the routine log lines are kept ("not raining", weather readings, status
+    // requests). Solenoids, commands, warnings and errors always stay (0 = keep all).
+    'routine_log_days' => env('PIGARDEN_ROUTINE_LOG_DAYS', 0),
+
     'version' => [
         'ver' => 0,
         'sub' => 6,

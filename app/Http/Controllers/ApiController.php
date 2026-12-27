@@ -52,6 +52,13 @@ class ApiController extends Controller
             }
         }
 
+        // The line is already stored: a failed cleaning must not refuse it.
+        try {
+            Log::pruneRoutine((int) config('pigarden.routine_log_days'));
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         return response()->json(['message' => 'ok', 'id' => $log->id], 201);
     }
 }

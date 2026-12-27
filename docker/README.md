@@ -49,6 +49,7 @@ Edit **`docker-compose.yml`** and set at least:
 | `LOG_SYSLOG_HOST` | optional: IP of a syslog server (e.g. VictoriaLogs) |
 | `TRUSTED_PROXIES` | only behind a reverse proxy: its IP. Needed for the visitors' real addresses (login and status limits) and for `Secure` cookies over https |
 | `PIGARDEN_MAX_RECORD_LOG` | optional: log rows kept in the database, the oldest are deleted (default `0` = no limit) |
+| `PIGARDEN_ROUTINE_LOG_DAYS` | optional: days the routine log lines are kept, i.e. "not raining", weather readings and status requests (default `30`, `0` = keep all). Everything else always stays |
 | `PIGARDEN_STATUS_CACHE_SECONDS` | optional: seconds the public status is shared between visitors (default `5`, `0` = off) |
 
 **Remote syslog (optional).** With `LOG_SYSLOG_HOST` set (an IP address, not a

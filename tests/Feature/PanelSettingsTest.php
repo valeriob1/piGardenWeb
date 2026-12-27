@@ -25,10 +25,10 @@ class PanelSettingsTest extends PanelTestCase
         $this->assertSame('secret-token', $user->api_token);
     }
 
-    public function testDockerKeepsALimitedNumberOfLogs()
+    public function testDockerExpiresTheRoutineLogs()
     {
         $this->assertMatchesRegularExpression(
-            '/^\s+PIGARDEN_MAX_RECORD_LOG: "\$\{PIGARDEN_MAX_RECORD_LOG:-[1-9]\d*\}"/m',
+            '/^\s+PIGARDEN_ROUTINE_LOG_DAYS: "\$\{PIGARDEN_ROUTINE_LOG_DAYS:-[1-9]\d*\}"/m',
             file_get_contents(base_path('docker-compose.yml'))
         );
     }

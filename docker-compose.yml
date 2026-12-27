@@ -53,6 +53,9 @@ services:
       # Log rows kept in the database, the oldest are deleted (0 = keep them all).
       # piGarden sends one for every command, so without a limit the file only grows.
       PIGARDEN_MAX_RECORD_LOG: "${PIGARDEN_MAX_RECORD_LOG:-0}"
+      # Days the routine lines are kept: "not raining", weather readings and status
+      # requests. Solenoids, commands, warnings and errors always stay (0 = off).
+      PIGARDEN_ROUTINE_LOG_DAYS: "${PIGARDEN_ROUTINE_LOG_DAYS:-30}"
 
       # ---- Locale / timezone ----
       PIGARDEN_TZ: "${TZ:-Europe/Rome}"
